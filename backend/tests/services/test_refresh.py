@@ -1,6 +1,16 @@
 import threading
+from datetime import UTC, datetime
+from typing import Any
 
-from app.services.refresh import RefreshService
+from app.services.refresh import JobResult, RefreshService
+
+
+class RecordingNotifier:
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def publish(self, event: dict[str, Any]) -> None:
+        self.events.append(event)
 
 
 def _wait_idle(service: RefreshService) -> dict:
@@ -9,30 +19,58 @@ def _wait_idle(service: RefreshService) -> dict:
         if not snap["running"]:
             return snap
         threading.Event().wait(0.01)
-    raise AssertionError("refresh did not finish")
+    raise AssertionError("job did not finish")
 
 
-def test_refresh_rejects_concurrent_jobs_and_reports_success():
+def test_rejects_concurrent_jobs_and_reports_success():
     gate = threading.Event()
+    last = datetime(2026, 1, 1, tzinfo=UTC)
 
-    def job():
+    def job() -> JobResult:
         gate.wait(2)
-        return {"load": None, "generation": None}
+        return JobResult({"load": None, "generation": None}, last)
 
-    service = RefreshService(job=job)
-    assert service.start() is True
-    assert service.start() is False  # already running
+    notifier = RecordingNotifier()
+    service = RefreshService(notifier)
+    assert service.start(job, mode="demo", kind="demo_tick") is True
+    assert service.running
+    assert service.start(job, mode="demo") is False  # already running
     gate.set()
     snap = _wait_idle(service)
     assert snap["status"] == "success"
+    assert snap["kind"] == "demo_tick"
     assert snap["datasets"] == {"load": "success", "generation": "success"}
-    assert service.start() is True  # lock released
+    assert [e["type"] for e in notifier.events] == ["refresh_started", "data_updated"]
+    assert notifier.events[1]["datasets"] == ["load", "generation"]
+    assert notifier.events[1]["last_data_ts"] == last.isoformat()
+
+    assert service.start(job, mode="demo") is True  # lock released
     _wait_idle(service)
 
 
-def test_refresh_partial_failure():
-    service = RefreshService(job=lambda: {"load": None, "generation": "HTTP 500"})
-    service.start()
+def test_partial_failure_still_notifies_loaded_datasets():
+    notifier = RecordingNotifier()
+    service = RefreshService(notifier)
+    service.start(lambda: JobResult({"load": None, "generation": "HTTP 500"}), mode="real")
     snap = _wait_idle(service)
     assert snap["status"] == "partial"
     assert "generation: HTTP 500" in snap["error"]
+    assert notifier.events[-1]["type"] == "data_updated"
+    assert notifier.events[-1]["datasets"] == ["load"]
+
+
+def test_job_exception_notifies_failure():
+    def job() -> JobResult:
+        raise RuntimeError("boom")
+
+    notifier = RecordingNotifier()
+    service = RefreshService(notifier)
+    service.start(job, mode="real")
+    snap = _wait_idle(service)
+    assert snap["status"] == "failed"
+    assert notifier.events[-1] == {
+        "type": "refresh_failed",
+        "mode": "real",
+        "kind": "refresh",
+        "error": "boom",
+    }

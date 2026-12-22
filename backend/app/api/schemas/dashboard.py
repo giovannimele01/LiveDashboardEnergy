@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from app.core.modes import DataMode
+
 
 class MetricOut(BaseModel):
     id: str
@@ -61,6 +63,8 @@ class DatasetStatusOut(BaseModel):
 class RefreshStateOut(BaseModel):
     running: bool
     status: str
+    kind: str | None
+    mode: str | None
     started_at: datetime | None
     finished_at: datetime | None
     error: str | None
@@ -68,7 +72,8 @@ class RefreshStateOut(BaseModel):
 
 
 class StatusOut(BaseModel):
-    data_source: str
+    mode: DataMode | None
+    demo_paused: bool
     refresh: RefreshStateOut
     datasets: list[DatasetStatusOut]
 
