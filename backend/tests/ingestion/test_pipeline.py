@@ -7,6 +7,7 @@ import pytest
 
 from app.ingestion.base import DataSource, Loader
 from app.ingestion.pipeline import run_pipeline
+from app.ingestion.sources.demo.simulator import EnergySimulator
 from app.ingestion.sources.demo.sources import DemoActualGenerationSource, DemoTotalLoadSource
 from app.ingestion.transforms.common import identity
 from app.ingestion.validation.schema import GENERATION_SCHEMA, LOAD_SCHEMA
@@ -91,8 +92,8 @@ def test_pipeline_failure_is_tracked():
 @pytest.mark.parametrize(
     ("source", "schema", "dataset"),
     [
-        (DemoTotalLoadSource(), LOAD_SCHEMA, "load"),
-        (DemoActualGenerationSource(), GENERATION_SCHEMA, "generation"),
+        (DemoTotalLoadSource(EnergySimulator(1)), LOAD_SCHEMA, "load"),
+        (DemoActualGenerationSource(EnergySimulator(1)), GENERATION_SCHEMA, "generation"),
     ],
 )
 def test_demo_sources_produce_valid_data(source, schema, dataset):
