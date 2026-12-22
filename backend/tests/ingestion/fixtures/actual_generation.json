@@ -1,0 +1,13 @@
+{
+  "result": {"message": "", "status": "Completed"},
+  "actual_generation": [
+    {"date": "2026-02-12 23:00:00", "date_tz": "Europe/Rome", "date_offset": "+01:00",
+     "actual_generation_GWh": "12.45", "primary_source": "Thermal"},
+    {"date": "2026-02-12 23:00:00", "date_tz": "Europe/Rome", "date_offset": "+01:00",
+     "actual_generation_GWh": "2.24", "primary_source": "Hydro"},
+    {"date": "2026-02-12 23:00:00", "date_tz": "Europe/Rome", "date_offset": "+01:00",
+     "actual_generation_GWh": "0,61", "primary_source": "Geothermal"},
+    {"date": "2026-02-12 23:00:00", "date_tz": "Europe/Rome", "date_offset": "+01:00",
+     "actual_generation_GWh": "0.0", "primary_source": "Photovoltaic"}
+  ]
+}

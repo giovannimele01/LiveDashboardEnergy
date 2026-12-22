@@ -1,0 +1,15 @@
+{
+  "result": {"message": "", "status": "Completed"},
+  "total_load": [
+    {"date": "2026-06-10 23:45:00", "date_tz": "Europe/Rome", "date_offset": "+02:00",
+     "total_load_MW": "1401.12", "forecast_total_load_MW": "1390.5", "bidding_zone": "Calabria"},
+    {"date": "2026-06-10 23:45:00", "date_tz": "Europe/Rome", "date_offset": "+02:00",
+     "total_load_MW": "3633.597", "forecast_total_load_MW": "3648.25", "bidding_zone": "Centre-North"},
+    {"date": "2026-06-10 23:45:00", "date_tz": "Europe/Rome", "date_offset": "+02:00",
+     "total_load_MW": "5033.597", "forecast_total_load_MW": "5048.25", "bidding_zone": "Centre-South"},
+    {"date": "2026-06-10 23:45:00", "date_tz": "Europe/Rome", "date_offset": "+02:00",
+     "total_load_MW": "19876.4", "forecast_total_load_MW": "20012.0", "bidding_zone": "North"},
+    {"date": "2026-06-10 23:45:00", "date_tz": "Europe/Rome", "date_offset": "+02:00",
+     "total_load_MW": "123", "forecast_total_load_MW": "120", "bidding_zone": "Atlantis"}
+  ]
+}
