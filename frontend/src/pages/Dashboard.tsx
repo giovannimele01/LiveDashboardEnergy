@@ -1,6 +1,8 @@
 import { useState } from "react";
 
+import type { ModeResponse } from "../api/client";
 import { Controls } from "../components/Controls";
+import { DemoPanel } from "../components/DemoPanel";
 import { KpiTable } from "../components/KpiTable";
 import { RefreshBar } from "../components/RefreshBar";
 import {
@@ -11,10 +13,17 @@ import {
   useStatus,
 } from "../hooks/useDashboard";
 
-export function Dashboard() {
+interface Props {
+  config: ModeResponse;
+  live: boolean;
+  onChangeMode: () => void;
+}
+
+export function Dashboard({ config, live, onChangeMode }: Props) {
   const datasetsQuery = useDatasets();
   const status = useStatus();
   const refresh = useRefresh();
+  const demo = config.mode === "demo";
 
   const [datasetId, setDatasetId] = useState<string>();
   const [metricId, setMetricId] = useState<string>();
@@ -32,16 +41,32 @@ export function Dashboard() {
       <header className="header">
         <div>
           <h1>Energy Dashboard</h1>
-          <p className="muted">Dati pubblici Terna · carico e generazione elettrica in Italia</p>
+          <p className="muted">
+            {demo
+              ? "Dati simulati · carico e generazione elettrica"
+              : "Dati pubblici Terna · carico e generazione elettrica in Italia"}
+          </p>
         </div>
-        {status.data?.data_source === "demo" && (
-          <span className="badge" title="DATA_SOURCE=demo: dati sintetici, non reali">
-            Dati demo
+        <div className="header-actions">
+          <span
+            className={`live${live ? " on" : ""}`}
+            title={live ? "Aggiornamenti in tempo reale attivi" : "Riconnessione in corso…"}
+          >
+            <span className="live-dot" aria-hidden="true" />
+            {live ? "Live" : "Offline"}
           </span>
-        )}
+          <span className={`badge${demo ? " badge-demo" : ""}`}>
+            {demo ? "DEMO" : "Dati reali"}
+          </span>
+          <button type="button" className="secondary" onClick={onChangeMode}>
+            Cambia sorgente
+          </button>
+        </div>
       </header>
 
       {datasetsQuery.isError && <p className="error">Backend non raggiungibile.</p>}
+
+      {demo && <DemoPanel demo={config.demo} jobRunning={status.data?.refresh.running ?? false} />}
 
       {dataset && metric && (
         <>
@@ -76,6 +101,11 @@ export function Dashboard() {
                 data={aggregate.data}
                 dimensionLabel={dataset.dimension_label}
                 loading={aggregate.isFetching}
+                emptyHint={
+                  demo
+                    ? "Lo storico demo è in generazione: i dati compaiono tra pochi secondi."
+                    : "Premi «Aggiorna dati» per scaricare gli ultimi giorni da Terna."
+                }
               />
             ) : (
               aggregate.isLoading && <p className="muted">Caricamento…</p>

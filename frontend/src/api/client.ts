@@ -54,10 +54,13 @@ export interface DatasetStatus {
 }
 
 export type RefreshStatus = "idle" | "running" | "success" | "partial" | "failed";
+export type DataMode = "demo" | "real";
 
 export interface RefreshState {
   running: boolean;
   status: RefreshStatus;
+  kind: string | null;
+  mode: DataMode | null;
   started_at: string | null;
   finished_at: string | null;
   error: string | null;
@@ -65,10 +68,54 @@ export interface RefreshState {
 }
 
 export interface StatusResponse {
-  data_source: string;
+  mode: DataMode | null;
+  demo_paused: boolean;
   refresh: RefreshState;
   datasets: DatasetStatus[];
 }
+
+export interface ModeOption {
+  id: DataMode;
+  label: string;
+  available: boolean;
+  reason: string | null;
+}
+
+export interface DemoConfig {
+  cadence_s: number;
+  seed: number;
+  paused: boolean;
+  cadence_options_s: number[];
+  history_days: number;
+  step_hours: number;
+}
+
+export interface ModeResponse {
+  mode: DataMode | null;
+  options: ModeOption[];
+  demo: DemoConfig;
+}
+
+export interface DemoSettingsUpdate {
+  cadence_s?: number;
+  paused?: boolean;
+}
+
+/** Events pushed by the backend on /api/ws. */
+export type LiveEvent =
+  | { type: "connected" }
+  | { type: "refresh_started"; mode: DataMode; kind: string }
+  | {
+      type: "data_updated";
+      mode: DataMode;
+      kind: string;
+      status: RefreshStatus;
+      datasets: string[];
+      last_data_ts: string | null;
+    }
+  | { type: "refresh_failed"; mode: DataMode; kind: string; error: string | null }
+  | { type: "refresh_rejected"; error: string }
+  | ({ type: "config_changed" } & ModeResponse);
 
 export class ApiError extends Error {
   constructor(
@@ -103,4 +150,20 @@ export const api = {
     ),
   status: () => request<StatusResponse>("/status"),
   refresh: () => request<{ started: boolean; refresh: RefreshState }>("/refresh", { method: "POST" }),
+  mode: () => request<ModeResponse>("/mode"),
+  setMode: (mode: DataMode) => request<ModeResponse>("/mode", jsonBody("PUT", { mode })),
+  updateDemo: (update: DemoSettingsUpdate) =>
+    request<ModeResponse>("/demo", jsonBody("PATCH", update)),
+  resetDemo: (seed: number | null) =>
+    request<ModeResponse>("/demo/reset", jsonBody("POST", { seed })),
 };
+
+function jsonBody(method: string, body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+/** WebSocket URL of the live updates, on the same host as the page (proxied to the API). */
+export function liveUpdatesUrl(): string {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${protocol}//${window.location.host}/api/ws`;
+}
