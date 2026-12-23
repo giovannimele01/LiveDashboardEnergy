@@ -1,4 +1,4 @@
-"""Dataset -> (source, transform, validation schema, destination table).
+"""Dataset -> (source, transform, validation schema, destination table), per data mode.
 
 The only place where a concrete source is chosen. Add new datasets here.
 """
@@ -8,8 +8,11 @@ from dataclasses import dataclass
 from sqlalchemy import Table
 
 from app.core.config import Settings
-from app.db.models import Generation, Load
+from app.core.modes import DataMode
+from app.db.models import Generation, IngestionRun, Load
 from app.ingestion.base import DataSource, Transformer
+from app.ingestion.sources.demo.drift import DriftConfig
+from app.ingestion.sources.demo.simulator import EnergySimulator
 from app.ingestion.sources.demo.sources import (
     DemoActualGenerationSource,
     DemoTotalLoadSource,
@@ -41,14 +44,23 @@ TABLES: dict[str, Table] = {
     "load": Load.__table__,  # type: ignore[dict-item]
     "generation": Generation.__table__,  # type: ignore[dict-item]
 }
+# Every table filled by the ingestion, including run tracking (used by the demo reset).
+INGESTION_TABLES: tuple[Table, ...] = (*TABLES.values(), IngestionRun.__table__)  # type: ignore[arg-type]
+
+
+def real_source_unavailable_reason(settings: Settings) -> str | None:
+    """Why the real data source cannot be used right now, or None if it can."""
+    if not settings.terna_client_id or not settings.terna_client_secret:
+        return (
+            "In attesa delle credenziali Terna: imposta TERNA_CLIENT_ID e "
+            "TERNA_CLIENT_SECRET nel file .env e riavvia il backend."
+        )
+    return None
 
 
 def _terna_client(settings: Settings) -> TernaClient:
     if not settings.terna_client_id or not settings.terna_client_secret:
-        raise ConfigurationError(
-            "Credenziali Terna mancanti: imposta TERNA_CLIENT_ID e TERNA_CLIENT_SECRET nel "
-            "file .env, oppure usa DATA_SOURCE=demo."
-        )
+        raise ConfigurationError(real_source_unavailable_reason(settings))
     return TernaClient(
         client_id=settings.terna_client_id.get_secret_value(),
         client_secret=settings.terna_client_secret.get_secret_value(),
@@ -59,13 +71,28 @@ def _terna_client(settings: Settings) -> TernaClient:
     )
 
 
-def build_pipelines(settings: Settings) -> list[DatasetPipeline]:
-    if settings.data_source == "demo":
+def demo_simulator(settings: Settings, seed: int) -> EnergySimulator:
+    drift = DriftConfig(
+        block_hours=settings.demo_drift_block_days * 24,
+        probability=settings.demo_drift_probability,
+    )
+    return EnergySimulator(seed, drift)
+
+
+def build_pipelines(
+    settings: Settings, mode: DataMode, demo_seed: int | None = None
+) -> list[DatasetPipeline]:
+    if mode == "demo":
+        sim = demo_simulator(
+            settings, settings.demo_default_seed if demo_seed is None else demo_seed
+        )
         return [
-            DatasetPipeline("load", DemoTotalLoadSource(), identity, LOAD_SCHEMA, TABLES["load"]),
+            DatasetPipeline(
+                "load", DemoTotalLoadSource(sim), identity, LOAD_SCHEMA, TABLES["load"]
+            ),
             DatasetPipeline(
                 "generation",
-                DemoActualGenerationSource(),
+                DemoActualGenerationSource(sim),
                 identity,
                 GENERATION_SCHEMA,
                 TABLES["generation"],

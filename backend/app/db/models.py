@@ -1,13 +1,32 @@
-"""Table definitions: the single source of truth for the schema (used by Alembic)."""
+"""Table definitions: the single source of truth for the schema (used by Alembic).
+
+Data tables have no explicit schema: they exist once per data mode (`public` for real
+data, `demo` for synthetic data) and are resolved through the connection search_path.
+"""
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, Float, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.core.modes import GLOBAL_SCHEMA
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class AppSetting(Base):
+    """Application-wide runtime settings chosen from the UI (data mode, demo cadence...)."""
+
+    __tablename__ = "app_settings"
+    __table_args__ = {"schema": GLOBAL_SCHEMA}
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Load(Base):

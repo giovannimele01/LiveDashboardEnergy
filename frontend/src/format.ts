@@ -11,6 +11,21 @@ export function formatDateTime(iso: string | null | undefined): string {
   return iso ? dateTime.format(new Date(iso)) : "—";
 }
 
+/** 10 -> "10 s", 60 -> "1 min", 3600 -> "1 ora", 86400 -> "1 giorno". */
+export function formatDuration(seconds: number): string {
+  if (seconds % 86400 === 0) return seconds === 86400 ? "1 giorno" : `${seconds / 86400} giorni`;
+  if (seconds % 3600 === 0) return seconds === 3600 ? "1 ora" : `${seconds / 3600} ore`;
+  if (seconds % 60 === 0) return `${seconds / 60} min`;
+  return `${seconds} s`;
+}
+
+/** How fast simulated time runs when one simulated hour takes `cadenceS` real seconds. */
+export function describeCadence(cadenceS: number): string {
+  const dayS = cadenceS * 24;
+  if (cadenceS === 3600) return "Tempo reale: 1 ora simulata ogni ora";
+  return `1 ora simulata ogni ${formatDuration(cadenceS)} · 1 giorno ogni ${formatDuration(dayS)}`;
+}
+
 export function formatValue(value: number | null, unit: string): string {
   if (value === null) return "—";
   const digits = unit === "MW" || Math.abs(value) >= 1000 ? 0 : 2;

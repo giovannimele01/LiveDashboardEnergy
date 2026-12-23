@@ -1,0 +1,80 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
+import { liveUpdatesUrl, type LiveEvent, type ModeResponse } from "../api/client";
+
+const MIN_DELAY_MS = 1_000;
+const MAX_DELAY_MS = 30_000;
+
+/**
+ * Keeps a WebSocket open on /api/ws and turns backend events into query invalidations.
+ * Reconnects automatically with exponential backoff (and jitter) when the link drops.
+ */
+export function useLiveUpdates(): { connected: boolean } {
+  const queryClient = useQueryClient();
+  const [connected, setConnected] = useState(false);
+
+  useEffect(() => {
+    let socket: WebSocket | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    let disposed = false;
+
+    const onEvent = (event: LiveEvent) => {
+      switch (event.type) {
+        case "data_updated":
+          void queryClient.invalidateQueries({ queryKey: ["aggregate"] });
+          void queryClient.invalidateQueries({ queryKey: ["status"] });
+          break;
+        case "refresh_started":
+        case "refresh_failed":
+          void queryClient.invalidateQueries({ queryKey: ["status"] });
+          break;
+        case "config_changed": {
+          const { type: _type, ...config } = event;
+          queryClient.setQueryData<ModeResponse>(["mode"], config);
+          void queryClient.invalidateQueries({ queryKey: ["status"] });
+          void queryClient.invalidateQueries({ queryKey: ["aggregate"] });
+          break;
+        }
+        default:
+          break;
+      }
+    };
+
+    const connect = () => {
+      socket = new WebSocket(liveUpdatesUrl());
+      socket.onopen = () => {
+        if (attempt > 0) {
+          // Events may have been missed while disconnected: reload everything.
+          void queryClient.invalidateQueries();
+        }
+        attempt = 0;
+        setConnected(true);
+      };
+      socket.onmessage = (message) => {
+        try {
+          onEvent(JSON.parse(String(message.data)) as LiveEvent);
+        } catch {
+          /* ignore malformed messages */
+        }
+      };
+      socket.onclose = () => {
+        setConnected(false);
+        if (disposed) return;
+        const delay = Math.min(MAX_DELAY_MS, MIN_DELAY_MS * 2 ** attempt);
+        attempt += 1;
+        retryTimer = setTimeout(connect, delay * (0.75 + Math.random() * 0.5));
+      };
+    };
+
+    connect();
+    return () => {
+      disposed = true;
+      clearTimeout(retryTimer);
+      socket?.close();
+    };
+  }, [queryClient]);
+
+  return { connected };
+}

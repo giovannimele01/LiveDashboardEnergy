@@ -9,6 +9,7 @@
   --error: #c62828;
   --ok: #2e7d32;
   --warn: #b26a00;
+  --warn-soft: #fff1d6;
   color-scheme: light dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--text);
@@ -27,6 +28,7 @@
     --error: #ff6b6b;
     --ok: #66bb6a;
     --warn: #ffb74d;
+    --warn-soft: #3a2c14;
   }
 }
 
@@ -60,7 +62,7 @@ select, input[type="number"] {
   background: var(--surface); color: var(--text);
 }
 
-.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.segmented { display: inline-flex; justify-self: start; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .segmented button {
   font: inherit; border: 0; background: transparent; color: var(--text); padding: 7px 14px; cursor: pointer;
 }
@@ -101,3 +103,63 @@ tfoot th, tfoot td { font-weight: 700; border-bottom: 0; border-top: 2px solid v
 
 .empty { text-align: center; padding: 32px 0; }
 .empty p { margin: 4px 0; }
+
+/* ---- Data mode selection & demo controls ---- */
+.page-narrow { max-width: 720px; }
+.header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.badge-demo { background: var(--warn-soft); color: var(--warn); letter-spacing: 0.06em; }
+.badge-muted { background: var(--border); color: var(--muted); margin-left: 8px; }
+
+.live { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.live.on { color: var(--ok); }
+.live.on .live-dot { background: var(--ok); animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+button.secondary, button.danger {
+  font: inherit; font-weight: 600; border-radius: 8px; padding: 8px 14px; cursor: pointer;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); white-space: nowrap;
+}
+button.secondary:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+button.danger { background: var(--error); border-color: var(--error); color: #fff; }
+button.secondary:disabled, button.danger:disabled, .segmented button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.mode-options { display: grid; gap: 12px; }
+.mode-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+  display: grid; gap: 10px; transition: border-color 0.15s, box-shadow 0.15s;
+}
+.mode-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mode-card.disabled { opacity: 0.75; }
+.mode-card p { margin: 0; font-size: 0.92rem; }
+.mode-card-head {
+  display: flex; align-items: center; gap: 10px; font: inherit; color: var(--text); text-align: left;
+  background: none; border: 0; padding: 0; cursor: pointer;
+}
+.mode-card-head:disabled { cursor: not-allowed; }
+.mode-card-title { font-weight: 700; font-size: 1.05rem; flex: 1; }
+.radio-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border); flex: none; }
+.mode-card.active .radio-dot { border-color: var(--accent); background: radial-gradient(var(--accent) 45%, transparent 50%); }
+.notice { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 8px 12px; }
+.hint { font-size: 0.82rem; color: var(--muted); }
+.actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+.demo-panel { border-color: var(--warn); border-style: dashed; }
+.demo-row { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-end; }
+.reset-field { margin-left: auto; }
+.reset-confirm { display: flex; gap: 8px; flex-wrap: wrap; }
+.reset-confirm input { width: 190px; }
+input[aria-invalid="true"] { border-color: var(--error); }
+
+.page > * { min-width: 0; }
+.table-wrap { overflow-x: auto; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 48px; }
+  .field-days { min-width: 0; flex-basis: 100%; }
+  .bar-col { width: 25%; }
+  .header { flex-direction: column; }
+  .header-actions { justify-content: flex-start; }
+  .reset-field { margin-left: 0; }
+  .segmented { flex-wrap: wrap; }
+}

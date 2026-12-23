@@ -9,9 +9,10 @@ interface Props {
   data: AggregateResponse;
   dimensionLabel: string;
   loading: boolean;
+  emptyHint: string;
 }
 
-export function KpiTable({ data, dimensionLabel, loading }: Props) {
+export function KpiTable({ data, dimensionLabel, loading, emptyHint }: Props) {
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "value", desc: true });
 
   const rows = useMemo(() => {
@@ -34,7 +35,7 @@ export function KpiTable({ data, dimensionLabel, loading }: Props) {
     return (
       <div className="empty">
         <p>Nessun dato disponibile.</p>
-        <p className="muted">Premi «Aggiorna dati» per scaricare gli ultimi giorni da Terna.</p>
+        <p className="muted">{emptyHint}</p>
       </div>
     );
   }

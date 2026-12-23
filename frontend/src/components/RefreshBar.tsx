@@ -15,6 +15,7 @@ const STATUS_TEXT: Record<string, string> = {
 };
 
 export function RefreshBar({ status, datasetId, onRefresh, requestError }: Props) {
+  const demo = status?.mode === "demo";
   const running = status?.refresh.running ?? false;
   const ds = status?.datasets.find((d) => d.dataset === datasetId);
   const refresh = status?.refresh;
@@ -24,10 +25,14 @@ export function RefreshBar({ status, datasetId, onRefresh, requestError }: Props
     <section className="refresh-bar">
       <div className="refresh-info">
         <span>
-          Dati disponibili fino al <strong>{formatDateTime(ds?.last_data_ts)}</strong>
+          {demo ? "Ora simulata" : "Dati aggiornati al"}{" "}
+          <strong>{formatDateTime(ds?.last_data_ts)}</strong>
+          {demo && status?.demo_paused && <span className="badge badge-muted">In pausa</span>}
         </span>
         {running ? (
-          <span className="muted">Download dei dati in corso…</span>
+          <span className="muted">
+            {demo ? "Generazione dei dati in corso…" : "Download dei dati in corso…"}
+          </span>
         ) : refresh && refresh.status !== "idle" ? (
           <span className={`muted status-${refresh.status}`}>
             {STATUS_TEXT[refresh.status]} · {formatDateTime(refresh.finished_at)}
@@ -39,7 +44,7 @@ export function RefreshBar({ status, datasetId, onRefresh, requestError }: Props
       </div>
       <button type="button" className="primary" onClick={onRefresh} disabled={running}>
         {running && <span className="spinner" aria-hidden="true" />}
-        {running ? "Aggiornamento…" : "Aggiorna dati"}
+        {running ? "Aggiornamento…" : demo ? "Avanza di 1 ora" : "Aggiorna dati"}
       </button>
     </section>
   );
