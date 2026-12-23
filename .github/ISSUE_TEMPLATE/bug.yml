@@ -1,0 +1,19 @@
+name: Bug
+description: Segnala un comportamento errato
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Cosa succede
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Cosa ti aspettavi
+  - type: textarea
+    id: steps
+    attributes:
+      label: Come riprodurlo
+      description: Modalità (demo/reali), passi, log rilevanti (senza segreti).
