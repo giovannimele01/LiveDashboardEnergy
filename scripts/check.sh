@@ -10,8 +10,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGETS=("${@:-backend frontend}")
-TARGETS=(${TARGETS[*]})
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
@@ -22,7 +20,10 @@ backend() {
     (cd "$ROOT/backend" && bash -c "$cmd")
   elif command -v docker >/dev/null; then
     step "backend (docker)"
-    (cd "$ROOT" && docker compose run --rm --no-deps -v "$ROOT/backend:/srv" backend sh -c "$cmd")
+    # Mount the working tree over the image sources (pwd -W gives a Windows path in Git Bash).
+    local src
+    src="$(cd "$ROOT/backend" && (pwd -W 2>/dev/null || pwd))"
+    (cd "$ROOT" && MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps -v "$src:/srv" backend sh -c "$cmd")
   else
     echo "backend: install the dev dependencies (pip install -e 'backend[dev]') or Docker" >&2
     return 1
@@ -39,7 +40,8 @@ frontend() {
   npm run build
 }
 
-for target in "${TARGETS[@]}"; do
+[ "$#" -gt 0 ] || set -- backend frontend
+for target in "$@"; do
   case "$target" in
     backend) backend ;;
     frontend) (frontend) ;;

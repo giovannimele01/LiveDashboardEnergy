@@ -25,3 +25,4 @@ Thumbs.db
 # Data dumps
 *.dump
 *.sql.gz
+coverage.xml
