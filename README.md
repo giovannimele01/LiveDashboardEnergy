@@ -1,5 +1,7 @@
 # Energy Dashboard · Terna
 
+[![CI](https://github.com/giovannimele01/LiveDashboardEnergy/actions/workflows/ci.yml/badge.svg)](https://github.com/giovannimele01/LiveDashboardEnergy/actions/workflows/ci.yml)
+
 Dashboard sui dati pubblici Terna: **Total Load** per zona di mercato e **Actual Generation** per fonte primaria.
 
 ```
@@ -46,3 +48,7 @@ docker compose exec backend python -m app.ingestion.cli run all --days 90
 # frontend con hot reload (backend in docker su :8000)
 cd frontend && npm install && npm run dev   # http://localhost:5173
 ```
+
+## Contribuire e CI
+
+Workflow Git, hook pre-commit/pre-push, CI e immagini Docker: vedi [CONTRIBUTING.md](CONTRIBUTING.md).
