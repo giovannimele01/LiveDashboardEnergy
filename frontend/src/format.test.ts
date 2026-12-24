@@ -29,3 +29,9 @@ describe("formatValue", () => {
     expect(formatValue(3.14159, "%")).toBe("3,14");
   });
 });
+
+describe("formatValue for temperatures", () => {
+  it("keeps one decimal", () => {
+    expect(formatValue(23.456, "°C")).toBe("23,5");
+  });
+});

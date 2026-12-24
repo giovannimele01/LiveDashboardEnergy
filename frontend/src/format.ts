@@ -28,9 +28,27 @@ export function describeCadence(cadenceS: number): string {
 
 export function formatValue(value: number | null, unit: string): string {
   if (value === null) return "—";
-  const digits = unit === "MW" || Math.abs(value) >= 1000 ? 0 : 2;
+  const digits = unit === "MW" || Math.abs(value) >= 1000 ? 0 : unit === "°C" ? 1 : 2;
   return value.toLocaleString("it-IT", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
+}
+
+const DRIFT_SUBTYPES: Record<string, string> = {
+  heat_wave: "ondata di caldo",
+  cold_spell: "ondata di freddo",
+  climate_shift: "cambio del clima medio",
+  cooling_sensitivity: "cambia l'uso dei condizionatori",
+  btm_pv: "più fotovoltaico sui tetti",
+  load_level: "cambia il livello dei consumi",
+  weekday_level: "cambia il profilo settimanale",
+  degradation: "previsioni meteo meno precise",
+  bias: "previsioni meteo sbilanciate",
+  supply: "cambia l'offerta rinnovabile",
+};
+
+/** Human description of a drift event subtype. */
+export function describeDriftSubtype(subtype: string): string {
+  return DRIFT_SUBTYPES[subtype] ?? subtype;
 }

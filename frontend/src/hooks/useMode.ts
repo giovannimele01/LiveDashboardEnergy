@@ -29,3 +29,7 @@ export function useUpdateDemo() {
 export function useResetDemo() {
   return useModeMutation((seed: number | null) => api.resetDemo(seed));
 }
+
+export function useTriggerDrift() {
+  return useMutation({ mutationFn: (family: string) => api.triggerDrift(family) });
+}
