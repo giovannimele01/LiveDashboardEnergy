@@ -3,6 +3,7 @@
 The only place where a concrete source is chosen. Add new datasets here.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import Table
@@ -11,7 +12,8 @@ from app.core.config import Settings
 from app.core.modes import DataMode
 from app.db.models import Generation, IngestionRun, Load
 from app.ingestion.base import DataSource, Transformer
-from app.ingestion.sources.demo.drift import DriftConfig
+from app.ingestion.sources.demo.drift import DriftConfig, ManualEvent
+from app.ingestion.sources.demo.quality import IncidentConfig
 from app.ingestion.sources.demo.simulator import EnergySimulator
 from app.ingestion.sources.demo.sources import (
     DemoActualGenerationSource,
@@ -71,12 +73,18 @@ def _terna_client(settings: Settings) -> TernaClient:
     )
 
 
-def demo_simulator(settings: Settings, seed: int) -> EnergySimulator:
+def demo_simulator(
+    settings: Settings, seed: int, manual_events: Sequence[ManualEvent] = ()
+) -> EnergySimulator:
     drift = DriftConfig(
         block_hours=settings.demo_drift_block_days * 24,
-        probability=settings.demo_drift_probability,
+        covariate=settings.demo_drift_covariate,
+        concept=settings.demo_drift_concept,
+        forecast=settings.demo_drift_forecast,
+        supply=settings.demo_drift_supply,
     )
-    return EnergySimulator(seed, drift)
+    incidents = IncidentConfig(enabled=settings.demo_data_incidents)
+    return EnergySimulator(seed, drift, manual_events, incidents)
 
 
 def build_pipelines(

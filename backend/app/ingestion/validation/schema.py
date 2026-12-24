@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from app.domain.energy import SOURCE_LABELS, ZONE_LABELS
+from app.domain.energy import SOURCE_LABELS, TOTAL_ZONE, ZONE_LABELS
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +16,9 @@ class TableSchema:
     value_columns: tuple[str, ...]
     allowed_values: dict[str, frozenset[str]] = field(default_factory=dict)
     non_negative: tuple[str, ...] = ()
+    ranges: dict[str, tuple[float, float]] = field(default_factory=dict)  # inclusive
+    # (a, b): a must be strictly before b (e.g. a forecast is available after its issue).
+    ordered: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass
@@ -47,6 +50,10 @@ def validate(df: pd.DataFrame, schema: TableSchema) -> ValidationResult:
     flag(df[list(schema.value_columns)].isna().all(axis=1), "all values null")
     for col in schema.non_negative:
         flag(df[col] < 0, f"negative {col}")
+    for col, (lo, hi) in schema.ranges.items():
+        flag(df[col].notna() & ((df[col] < lo) | (df[col] > hi)), f"{col} out of range")
+    for before, after in schema.ordered:
+        flag(~(df[before] < df[after]), f"{before} not before {after}")
 
     ok = reason == ""
     dup = df[ok].duplicated(subset=list(schema.key_columns), keep="last")
@@ -68,4 +75,23 @@ GENERATION_SCHEMA = TableSchema(
     key_columns=("ts", "source"),
     value_columns=("generation_gwh",),
     allowed_values={"source": frozenset(SOURCE_LABELS)},
+)
+
+# Weather is per market zone: there is no national temperature in the raw data.
+WEATHER_ZONES = frozenset(z for z in ZONE_LABELS if z != TOTAL_ZONE)
+TEMPERATURE_RANGE_C = (-30.0, 50.0)
+
+WEATHER_OBSERVATION_SCHEMA = TableSchema(
+    key_columns=("ts", "zone"),
+    value_columns=("temperature_c",),
+    allowed_values={"zone": WEATHER_ZONES},
+    ranges={"temperature_c": TEMPERATURE_RANGE_C},
+)
+
+WEATHER_FORECAST_SCHEMA = TableSchema(
+    key_columns=("issued_at", "ts", "zone"),
+    value_columns=("available_at", "temperature_c"),
+    allowed_values={"zone": WEATHER_ZONES},
+    ranges={"temperature_c": TEMPERATURE_RANGE_C},
+    ordered=(("issued_at", "available_at"), ("issued_at", "ts")),
 )
