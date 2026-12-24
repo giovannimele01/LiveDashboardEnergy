@@ -123,11 +123,12 @@ def _ramp(u: Uniform, lo: float = 24.0, hi: float = 96.0) -> float:
 def _covariate(u: Uniform, onset_h: float, state: dict[str, float], manual: bool) -> _Change:
     shift = state["temp_shift"]
     if not manual and u("permanent") < 0.2:
-        delta = _sign(u, "climate") * _between(u, "climate", 0.8, 2.0)
-        if abs(shift + delta) > 3.0:
-            delta = -delta
+        # Bounded walk that leans back towards the normal climate: once the shift is
+        # beyond 0.5 °C the next change goes the other way, and it never exceeds 1.5 °C.
+        sign = -float(np.sign(shift)) if abs(shift) > 0.5 else _sign(u, "climate")
+        value = float(np.clip(shift + sign * _between(u, "climate", 0.5, 1.2), -1.5, 1.5))
         ramp = round(_between(u, "ramp", 240.0, 720.0))
-        return _Change("climate_shift", {"temp_shift": shift + delta}, ramp)
+        return _Change("climate_shift", {"temp_shift": value}, ramp)
     month = from_hours(onset_h).month
     if month in (5, 6, 7, 8, 9):
         hot = True

@@ -326,3 +326,15 @@ def test_extreme_temperatures_stay_physical():
     idx = hourly_index(datetime(2025, 6, 1, tzinfo=UTC), datetime(2026, 9, 1, tzinfo=UTC))
     temps = np.concatenate(list(sim.weather.observed(idx).values()))
     assert temps.max() < 46.0 and temps.min() > -21.0
+
+
+def test_climate_shift_stays_bounded_over_the_years():
+    climate = DriftConfig(covariate=0.5, concept=0.0, forecast=0.0, supply=0.0)
+    model = DriftModel(42, climate)
+    hours = np.arange(to_hours(datetime(2016, 1, 1, tzinfo=UTC)), to_hours(YEARS[1]), 24.0)
+    shift = model.params_at(hours)["temp_shift"]
+    permanent = [e for e in model.events_between(*YEARS) if e.subtype == "climate_shift"]
+    assert permanent
+    assert all(abs(e.params["temp_shift"]) <= 1.5 for e in permanent)
+    # Heat waves and cold spells add up temporarily, but the climate does not run away.
+    assert abs(np.median(shift)) < 1.5

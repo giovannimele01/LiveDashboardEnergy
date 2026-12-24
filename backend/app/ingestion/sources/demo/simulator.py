@@ -23,6 +23,7 @@ Everything is a pure function of (seed, timestamp, manual drift events).
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -100,6 +101,8 @@ class EnergySimulator:
         self.weather = WeatherModel(seed, self.drift)
         # Without an explicit configuration the data is clean (tests, analysis).
         self.incidents = IncidentModel(seed, incidents or IncidentConfig(enabled=False))
+        # Load and generation of the same interval share the zone loads (computed once).
+        self._last: tuple[tuple[int, int], tuple[_Inputs, dict[str, Any]]] | None = None
 
     # ---- shared inputs ---------------------------------------------------------------
 
@@ -198,6 +201,16 @@ class EnergySimulator:
     def _zone_loads(
         self, idx: pd.DatetimeIndex
     ) -> tuple[_Inputs, dict[str, tuple[np.ndarray, np.ndarray]]]:
+        key = (int(hours_of(idx[:1])[0]), int(hours_of(idx[-1:])[0]))
+        if self._last is not None and self._last[0] == key and len(idx) == key[1] - key[0] + 1:
+            return self._last[1]
+        result = self._compute_zone_loads(idx)
+        self._last = (key, result)
+        return result
+
+    def _compute_zone_loads(
+        self, idx: pd.DatetimeIndex
+    ) -> tuple[_Inputs, dict[str, tuple[np.ndarray, np.ndarray]]]:
         """zone -> (actual MW, day-ahead forecast MW)."""
         x = self._inputs(idx)
         p = x.params
@@ -267,9 +280,20 @@ class EnergySimulator:
     def generation(self, idx: pd.DatetimeIndex) -> pd.DataFrame:
         if idx.empty:
             return pd.DataFrame(columns=["ts", "source", "generation_gwh"])
-        x, zones = self._zone_loads(idx)
+        # Same extended interval as `load`, so that the zone loads are computed only once.
+        ext = pd.date_range(idx[0] - timedelta(hours=MAX_STUCK_H), idx[-1], freq="h")
+        x_ext, zones_ext = self._zone_loads(ext)
+        keep = ext.isin(idx)
+        x = _Inputs(
+            cal=CalendarFrame(idx),
+            t=x_ext.t[keep],
+            counter=x_ext.counter[keep],
+            temp_mix={z: v[keep] for z, v in x_ext.temp_mix.items()},
+            solar_shape=x_ext.solar_shape[keep],
+            params={k: v[keep] for k, v in x_ext.params.items()},
+        )
         regime = x.params
-        load_gwh = np.sum([a for a, _ in zones.values()], axis=0) / 1000.0  # 1h at MW
+        load_gwh = np.sum([a[keep] for a, _ in zones_ext.values()], axis=0) / 1000.0  # MWh->GWh
 
         solar = 10.5 * x.solar_shape * 1.3 * regime["solar"]
         wind_noise = np.exp(0.45 * noise.smooth(self.seed, "wind", x.t, 16.0))
