@@ -317,3 +317,12 @@ def test_incidents_are_listed_and_damage_the_published_data():
     # The national total is the sum of what was published.
     pivot = dirty.pivot(index="ts", columns="zone", values="total_load_mw")
     assert np.allclose(pivot[TOTAL_ZONE], pivot.drop(columns=TOTAL_ZONE).sum(axis=1), rtol=1e-6)
+
+
+def test_extreme_temperatures_stay_physical():
+    # Many heat waves and climate shifts: the extremes are compressed, never absurd.
+    hot = DriftConfig(covariate=1.0, concept=0.0, forecast=0.0, supply=0.0)
+    sim = EnergySimulator(13, hot)
+    idx = hourly_index(datetime(2025, 6, 1, tzinfo=UTC), datetime(2026, 9, 1, tzinfo=UTC))
+    temps = np.concatenate(list(sim.weather.observed(idx).values()))
+    assert temps.max() < 46.0 and temps.min() > -21.0

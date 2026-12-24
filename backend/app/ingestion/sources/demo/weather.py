@@ -61,6 +61,15 @@ def index_of(hours: np.ndarray) -> pd.DatetimeIndex:
     )
 
 
+def _soft_limits(temp: np.ndarray) -> np.ndarray:
+    """Compress the extremes: above 38 °C and below -12 °C values grow ever more slowly
+    (at most ~45 °C and ~-20 °C), as real extremes do, even when a heat wave adds up with
+    a strong anomaly."""
+    hot = 38.0 + 7.0 * np.tanh((temp - 38.0) / 7.0)
+    cold = -12.0 + 8.0 * np.tanh((temp + 12.0) / 8.0)
+    return np.asarray(np.where(temp > 38.0, hot, np.where(temp < -12.0, cold, temp)))
+
+
 def error_std_c(lead_h: np.ndarray) -> np.ndarray:
     """Standard deviation of the forecast error (°C) at a given lead time."""
     return np.asarray(0.6 + 0.03 * np.asarray(lead_h, dtype=np.float64))
@@ -93,7 +102,7 @@ class WeatherModel:
             local_anomaly = 1.3 * noise.smooth(self.seed, f"wx.{zone}", t, 48.0)
             white = 0.25 * noise.normal(self.seed, f"wx.{zone}.white", t.astype(np.int64))
             out[zone] = mean - amp * season + half_range * daily + national + local_anomaly
-            out[zone] = out[zone] + white + shift
+            out[zone] = _soft_limits(out[zone] + white + shift)
         return out
 
     def observed_frame(self, idx: pd.DatetimeIndex) -> pd.DataFrame:
