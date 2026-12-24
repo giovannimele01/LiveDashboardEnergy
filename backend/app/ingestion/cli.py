@@ -14,7 +14,7 @@ from app.core.logging import configure_logging
 from app.core.modes import DATA_MODES, MODE_SCHEMA
 from app.ingestion.loader import PostgresLoader
 from app.ingestion.pipeline import run_pipeline
-from app.ingestion.registry import TABLES, build_pipelines
+from app.ingestion.registry import TABLES, WATERMARK_COLUMNS, build_pipelines
 from app.ingestion.tracking import SqlRunTracker
 
 
@@ -40,7 +40,7 @@ def main() -> None:
     start = args.date_from or end - timedelta(days=args.days or settings.refresh_window_days)
 
     engine = get_engine(MODE_SCHEMA[args.mode])
-    loader = PostgresLoader(engine, TABLES)
+    loader = PostgresLoader(engine, TABLES, watermark_columns=WATERMARK_COLUMNS)
     tracker = SqlRunTracker(engine)
     for p in build_pipelines(settings, args.mode, args.seed):
         if args.dataset in ("all", p.dataset):

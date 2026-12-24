@@ -68,7 +68,30 @@ class FakeJobs:
         return self._done()
 
     def drift_events(self, seed: int, start: datetime, end: datetime) -> list[dict[str, Any]]:
-        return [{"onset": start, "kind": "sudden", "ramp_hours": 1, "params": {"seed": seed}}]
+        return [self._event(seed, "covariate", start)]
+
+    def data_incidents(self, seed: int, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        return [{"kind": "gap", "zone": "NORD", "start": start, "hours": 2, "detail": {}}]
+
+    def trigger_drift(self, seed: int, family: str) -> dict[str, Any]:
+        self.calls.append(("trigger_drift", family))
+        return self._event(seed, family, self.LAST, source="manual")
+
+    def sim_now(self) -> datetime | None:
+        return self.LAST
+
+    @staticmethod
+    def _event(seed: int, family: str, onset: datetime, source: str = "random") -> dict[str, Any]:
+        return {
+            "family": family,
+            "subtype": "test",
+            "onset": onset,
+            "kind": "sudden",
+            "ramp_hours": 1,
+            "duration_hours": None,
+            "params": {"seed": float(seed)},
+            "source": source,
+        }
 
 
 def make_settings(with_terna: bool = False, **overrides: Any) -> Settings:

@@ -32,9 +32,10 @@ I due schemi hanno le stesse tabelle: i dati demo non si mescolano mai con quell
 
 ### Dati demo
 
-All'avvio vengono generati **30 giorni di storico orario** (`DEMO_HISTORY_DAYS`); poi ogni tick aggiunge
-**un'ora simulata** e la dashboard si aggiorna da sola via WebSocket. La **cadenza** è il tempo reale tra due
-ore simulate:
+Al primo avvio vengono generati **3 anni di storico orario** (`DEMO_HISTORY_DAYS=1095`), a blocchi di 30 giorni,
+con una barra di avanzamento in dashboard: circa **2 minuti** in Docker su Windows. Poi ogni tick aggiunge
+**un'ora simulata** e la dashboard si aggiorna da sola via WebSocket. La **cadenza** è il tempo reale tra due ore
+simulate:
 
 | Cadenza | 1 giorno simulato dura | Uso |
 |---|---|---|
@@ -43,20 +44,37 @@ ore simulate:
 | 1 ora | 1 giorno (tempo reale) | esecuzione continua |
 | 1 giorno | 24 giorni | test di lunga durata |
 
-Dal pannello demo si può anche mettere in **pausa**, avanzare a mano di un'ora e fare **reset** (cancella i dati
-demo e rigenera lo storico con un seed scelto o casuale).
+Dal pannello demo si può mettere in **pausa**, avanzare a mano di un'ora, **innescare un drift** e fare **reset**
+(cancella i dati demo e rigenera lo storico con un seed scelto o casuale). Se il simulatore cambia versione, i
+dati demo vengono rigenerati automaticamente.
 
-Il simulatore (`backend/app/ingestion/sources/demo/`) produce carico per zona (effettivo e previsto) e
-generazione per fonte, con:
+Il simulatore (`backend/app/ingestion/sources/demo/`, specifica in
+[docs/specs/0001-simulatore-esteso.md](docs/specs/0001-simulatore-esteso.md)) è pensato come "mondo" su cui
+addestrare e monitorare una previsione day-ahead del carico. Produce:
 
-- **stagionalità** giornaliera, settimanale e annuale;
-- **rumore casuale con seed**: ogni valore è funzione pura di `(seed, timestamp)`, quindi stesso seed ⇒ stessi
-  dati, e lo storico generato in blocco coincide con quello generato ora per ora;
-- **drift a regimi**: in ogni blocco di `DEMO_DRIFT_BLOCK_DAYS` giorni, con probabilità
-  `DEMO_DRIFT_PROBABILITY`, il generatore passa a un nuovo regime (livello del carico, ampiezza del profilo
-  giornaliero, produzione rinnovabile, volatilità, bias della previsione), in modo improvviso (1 ora) o graduale
-  (1–4 giorni). Sono i drift di covariate e di concetto che un modello di ML in produzione deve riconoscere per
-  decidere un re-training. Gli eventi sono la "verità a terra": `GET /api/demo/drift-events?from=&to=`.
+| Dataset | Contenuto |
+|---|---|
+| `load` | carico per zona e totale Italia, effettivo e **previsto day-ahead** (stile Terna) |
+| `generation` | generazione per fonte |
+| `weather_observation` | temperatura osservata, una città per zona di mercato |
+| `weather_forecast` | previsioni meteo con **ora di emissione e di disponibilità** (00 e 12 UTC, +5 h, 60 h) |
+
+- **Carico** = livello × profilo di calendario (festività italiane, ponti, agosto, Natale) × effetto della
+  temperatura (con l'inerzia degli edifici) − fotovoltaico sui tetti, più rumore.
+- **Rumore con seed**: ogni valore è funzione pura di `(seed, tempo)`, quindi stesso seed ⇒ stessi dati, e lo
+  storico generato in blocco coincide con quello generato ora per ora.
+- **Drift in quattro famiglie**, con la "verità a terra" in `GET /api/demo/drift-events`:
+
+  | Famiglia | Esempi | Probabilità per settimana |
+  |---|---|---|
+  | covariate | ondate di caldo e di freddo, clima medio | `DEMO_DRIFT_COVARIATE` (0,12) |
+  | concept | sensibilità al caldo, fotovoltaico sui tetti, livello e profilo dei consumi | `DEMO_DRIFT_CONCEPT` (0,06) |
+  | forecast | previsioni meteo meno precise o sbilanciate | `DEMO_DRIFT_FORECAST` (0,08 ogni 2 settimane) |
+  | supply | rinnovabili, volatilità, bias della previsione del carico | `DEMO_DRIFT_SUPPLY` (0,25) |
+
+- **Incidenti sui dati** del carico pubblicato (ritardi, buchi, valori anomali, valori bloccati), disattivabili
+  con `DEMO_DATA_INCIDENTS=false`; elenco in `GET /api/demo/data-incidents`. Ogni tick riestrae le ultime 24 ore
+  per raccogliere i dati arrivati in ritardo.
 
 ### Dati reali Terna
 
@@ -72,11 +90,13 @@ In `.env` imposta `TERNA_CLIENT_ID` e `TERNA_CLIENT_SECRET`, poi `docker compose
 | PATCH | `/api/demo` | cadenza e pausa `{"cadence_s": 10, "paused": false}` |
 | POST | `/api/demo/reset` | rigenera la demo `{"seed": 42}` (`null` = casuale; 409 se un job è in corso) |
 | GET | `/api/demo/drift-events?from=&to=` | eventi di drift del simulatore nell'intervallo |
+| POST | `/api/demo/drift-events` | innesca un drift dall'ora simulata corrente `{"family": "covariate"}` |
+| GET | `/api/demo/data-incidents?from=&to=` | incidenti sui dati demo nell'intervallo |
 | GET | `/api/datasets` | dataset e metriche disponibili |
 | GET | `/api/data/{dataset}/aggregate?metric=&days=` | valore per zona/fonte negli ultimi N giorni di dati |
 | POST | `/api/refresh` | dati reali: scarica la finestra; demo: avanza di 1 ora (409 se già in corso) |
-| GET | `/api/status` | modalità, stato del job, ultimo dato e ultimo run per dataset |
-| WS | `/api/ws` | eventi `refresh_started`, `data_updated`, `refresh_failed`, `config_changed`; accetta `{"type": "refresh"}` |
+| GET | `/api/status` | modalità, ora simulata (`sim_now`), stato del job, ultimo dato e ultimo run per dataset |
+| WS | `/api/ws` | eventi `refresh_started`, `bootstrap_progress`, `data_updated`, `refresh_failed`, `config_changed`, `drift_triggered`; accetta `{"type": "refresh"}` |
 
 ## Sviluppo
 
@@ -92,6 +112,9 @@ docker compose run --rm backend sh -c \
 # ingestion da riga di comando
 docker compose exec backend python -m app.ingestion.cli run all --days 90              # dati reali
 docker compose exec backend python -m app.ingestion.cli run all --mode demo --days 30  # dati demo
+
+# report di taratura del simulatore (statistiche e grafici, fuori dal repository)
+cd backend && pip install -e ".[report]" && python scripts/simulator_report.py --seed 42 --out ../../simulator-report
 
 # frontend con hot reload (backend in docker su :8000)
 cd frontend && npm install && npm run dev   # http://localhost:5173

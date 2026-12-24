@@ -7,11 +7,11 @@ data, `demo` for synthetic data) and are resolved through the connection search_
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, Integer, String, Text
+from sqlalchemy import DateTime, Float, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from app.core.modes import GLOBAL_SCHEMA
+from app.core.modes import GLOBAL_SCHEMA, MODE_SCHEMA
 
 
 class Base(DeclarativeBase):
@@ -48,6 +48,48 @@ class Generation(Base):
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
     source: Mapped[str] = mapped_column(String(32), primary_key=True)
     generation_gwh: Mapped[float | None] = mapped_column(Float)
+
+
+class WeatherObservation(Base):
+    """Observed temperature per market zone (one representative point per zone)."""
+
+    __tablename__ = "weather_observation"
+
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    zone: Mapped[str] = mapped_column(String(32), primary_key=True)
+    temperature_c: Mapped[float | None] = mapped_column(Float)
+
+
+class WeatherForecast(Base):
+    """Temperature forecasts, with the time they were issued and became available.
+
+    A model may only use the forecasts with `available_at` before the moment it predicts:
+    that is what keeps training and production consistent (no leakage).
+    """
+
+    __tablename__ = "weather_forecast"
+    __table_args__ = (
+        Index("ix_weather_forecast_ts", "ts"),
+        Index("ix_weather_forecast_available_at", "available_at"),
+    )
+
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    zone: Mapped[str] = mapped_column(String(32), primary_key=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    temperature_c: Mapped[float | None] = mapped_column(Float)
+
+
+class DemoDriftOverride(Base):
+    """Drift events triggered by hand from the dashboard (demo schema only)."""
+
+    __tablename__ = "demo_drift_overrides"
+    __table_args__ = {"schema": MODE_SCHEMA["demo"]}
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    family: Mapped[str] = mapped_column(String(16))
+    onset: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class IngestionRun(Base):

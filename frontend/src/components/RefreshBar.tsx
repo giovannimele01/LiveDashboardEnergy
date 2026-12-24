@@ -20,13 +20,15 @@ export function RefreshBar({ status, datasetId, onRefresh, requestError }: Props
   const ds = status?.datasets.find((d) => d.dataset === datasetId);
   const refresh = status?.refresh;
   const error = requestError ?? (refresh && !running ? refresh.error : null);
+  // Demo: the simulated clock; real data: the last hour received.
+  const shownTs = demo ? (status?.sim_now ?? ds?.last_data_ts) : ds?.last_data_ts;
 
   return (
     <section className="refresh-bar">
       <div className="refresh-info">
         <span>
           {demo ? "Ora simulata" : "Dati aggiornati al"}{" "}
-          <strong>{formatDateTime(ds?.last_data_ts)}</strong>
+          <strong>{formatDateTime(shownTs)}</strong>
           {demo && status?.demo_paused && <span className="badge badge-muted">In pausa</span>}
         </span>
         {running ? (

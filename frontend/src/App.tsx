@@ -45,6 +45,7 @@ export function App() {
       key={config.mode}
       config={config}
       live={live.connected}
+      bootstrap={live.bootstrap}
       onChangeMode={() => setChoosing(true)}
     />
   );

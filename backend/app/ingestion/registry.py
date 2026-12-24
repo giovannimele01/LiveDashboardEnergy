@@ -3,19 +3,31 @@
 The only place where a concrete source is chosen. Add new datasets here.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import Table
 
 from app.core.config import Settings
 from app.core.modes import DataMode
-from app.db.models import Generation, IngestionRun, Load
+from app.db.models import (
+    DemoDriftOverride,
+    Generation,
+    IngestionRun,
+    Load,
+    WeatherForecast,
+    WeatherObservation,
+)
 from app.ingestion.base import DataSource, Transformer
-from app.ingestion.sources.demo.drift import DriftConfig
-from app.ingestion.sources.demo.simulator import EnergySimulator
+from app.ingestion.sources.demo.drift import FAMILIES as DRIFT_FAMILIES
+from app.ingestion.sources.demo.drift import DriftConfig, ManualEvent
+from app.ingestion.sources.demo.quality import IncidentConfig
+from app.ingestion.sources.demo.simulator import SIMULATOR_VERSION, EnergySimulator
 from app.ingestion.sources.demo.sources import (
     DemoActualGenerationSource,
     DemoTotalLoadSource,
+    DemoWeatherForecastSource,
+    DemoWeatherObservationSource,
 )
 from app.ingestion.sources.terna.client import TernaClient
 from app.ingestion.sources.terna.sources import (
@@ -24,7 +36,17 @@ from app.ingestion.sources.terna.sources import (
 )
 from app.ingestion.transforms.common import identity
 from app.ingestion.transforms.terna import transform_actual_generation, transform_total_load
-from app.ingestion.validation.schema import GENERATION_SCHEMA, LOAD_SCHEMA, TableSchema
+from app.ingestion.validation.schema import (
+    GENERATION_SCHEMA,
+    LOAD_SCHEMA,
+    WEATHER_FORECAST_SCHEMA,
+    WEATHER_OBSERVATION_SCHEMA,
+    TableSchema,
+)
+
+# Re-exported for the services: they must not import the demo source directly.
+DEMO_SIMULATOR_VERSION = SIMULATOR_VERSION
+__all__ = ["DEMO_SIMULATOR_VERSION", "DRIFT_FAMILIES"]
 
 
 class ConfigurationError(RuntimeError):
@@ -43,9 +65,20 @@ class DatasetPipeline:
 TABLES: dict[str, Table] = {
     "load": Load.__table__,  # type: ignore[dict-item]
     "generation": Generation.__table__,  # type: ignore[dict-item]
+    "weather_observation": WeatherObservation.__table__,  # type: ignore[dict-item]
+    "weather_forecast": WeatherForecast.__table__,  # type: ignore[dict-item]
 }
-# Every table filled by the ingestion, including run tracking (used by the demo reset).
-INGESTION_TABLES: tuple[Table, ...] = (*TABLES.values(), IngestionRun.__table__)  # type: ignore[arg-type]
+# Forecasts are loaded up to the moment they became available, not up to their target hour.
+WATERMARK_COLUMNS: dict[str, str] = {"weather_forecast": "available_at"}
+# Datasets measured hour by hour: together they define how far the data has arrived.
+CLOCK_DATASETS: tuple[str, ...] = ("load", "generation", "weather_observation")
+# Every table filled by the ingestion, including run tracking and the manual drift events
+# (used by the demo reset).
+INGESTION_TABLES: tuple[Table, ...] = (
+    *TABLES.values(),
+    IngestionRun.__table__,  # type: ignore[arg-type]
+    DemoDriftOverride.__table__,  # type: ignore[arg-type]
+)
 
 
 def real_source_unavailable_reason(settings: Settings) -> str | None:
@@ -71,21 +104,30 @@ def _terna_client(settings: Settings) -> TernaClient:
     )
 
 
-def demo_simulator(settings: Settings, seed: int) -> EnergySimulator:
+def demo_simulator(
+    settings: Settings, seed: int, manual_events: Sequence[ManualEvent] = ()
+) -> EnergySimulator:
     drift = DriftConfig(
         block_hours=settings.demo_drift_block_days * 24,
-        probability=settings.demo_drift_probability,
+        covariate=settings.demo_drift_covariate,
+        concept=settings.demo_drift_concept,
+        forecast=settings.demo_drift_forecast,
+        supply=settings.demo_drift_supply,
     )
-    return EnergySimulator(seed, drift)
+    incidents = IncidentConfig(enabled=settings.demo_data_incidents)
+    return EnergySimulator(seed, drift, manual_events, incidents)
 
 
 def build_pipelines(
-    settings: Settings, mode: DataMode, demo_seed: int | None = None
+    settings: Settings,
+    mode: DataMode,
+    demo_seed: int | None = None,
+    manual_events: Sequence[ManualEvent] = (),
 ) -> list[DatasetPipeline]:
+    """Pipelines of a data mode. Real mode has no weather source yet (open point)."""
     if mode == "demo":
-        sim = demo_simulator(
-            settings, settings.demo_default_seed if demo_seed is None else demo_seed
-        )
+        seed = settings.demo_default_seed if demo_seed is None else demo_seed
+        sim = demo_simulator(settings, seed, manual_events)
         return [
             DatasetPipeline(
                 "load", DemoTotalLoadSource(sim), identity, LOAD_SCHEMA, TABLES["load"]
@@ -96,6 +138,20 @@ def build_pipelines(
                 identity,
                 GENERATION_SCHEMA,
                 TABLES["generation"],
+            ),
+            DatasetPipeline(
+                "weather_observation",
+                DemoWeatherObservationSource(sim),
+                identity,
+                WEATHER_OBSERVATION_SCHEMA,
+                TABLES["weather_observation"],
+            ),
+            DatasetPipeline(
+                "weather_forecast",
+                DemoWeatherForecastSource(sim),
+                identity,
+                WEATHER_FORECAST_SCHEMA,
+                TABLES["weather_forecast"],
             ),
         ]
     client = _terna_client(settings)  # shared: one token cache, one throttle

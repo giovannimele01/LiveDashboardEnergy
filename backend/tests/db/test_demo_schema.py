@@ -56,9 +56,9 @@ def engine(migrated: None) -> Engine:
     return app_db.get_engine("public")
 
 
-def _count(engine: Engine, sql: str) -> int:
+def _count(engine: Engine, sql: str, **params: object) -> int:
     with engine.connect() as conn:
-        return int(conn.execute(text(sql)).scalar_one())
+        return int(conn.execute(text(sql), params).scalar_one())
 
 
 def test_migrations_create_same_tables_in_both_schemas(engine):
@@ -68,8 +68,14 @@ def test_migrations_create_same_tables_in_both_schemas(engine):
     """
     with engine.connect() as conn:
         rows = {(r[0], r[1]) for r in conn.execute(text(sql))}
-    data_tables = {"load", "generation", "ingestion_runs"}
-    assert {t for s, t in rows if s == "demo"} == data_tables
+    data_tables = {
+        "load",
+        "generation",
+        "weather_observation",
+        "weather_forecast",
+        "ingestion_runs",
+    }
+    assert {t for s, t in rows if s == "demo"} == data_tables | {"demo_drift_overrides"}
     assert {t for s, t in rows if s == "public"} == data_tables | {"app_settings"}
 
 
@@ -81,22 +87,42 @@ def test_settings_store_roundtrip(engine):
     assert store.get("demo") == {"cadence_s": 60, "seed": 1, "paused": True}
 
 
+DATASETS = ("load", "generation", "weather_observation", "weather_forecast")
+
+
 def test_demo_jobs_bootstrap_tick_and_reset_in_demo_schema_only(engine):
-    jobs = IngestionJobs(make_settings(demo_history_days=2))
-    hours = 2 * 24 + 1
+    # 40 days: two bootstrap chunks. No incidents, so that row counts are exact.
+    jobs = IngestionJobs(make_settings(demo_history_days=40, demo_data_incidents=False))
+    hours = 40 * 24 + 1
     zones = 8
 
     first = jobs.demo_advance(seed=5)
-    assert first.errors == {"load": None, "generation": None}
+    assert first.errors == dict.fromkeys(DATASETS)
     assert _count(engine, "SELECT count(*) FROM demo.load") == hours * zones
+    assert _count(engine, "SELECT count(*) FROM demo.weather_observation") == hours * 7
+    assert _count(engine, "SELECT count(*) FROM demo.weather_forecast") > 0
     assert _count(engine, "SELECT count(*) FROM public.load") == 0  # real data untouched
+    assert _count(engine, "SELECT count(*) FROM public.weather_forecast") == 0
     now_hour = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     assert first.last_data_ts == now_hour
+    assert jobs.sim_now() == now_hour + timedelta(hours=1)
+    # No forecast is stored before it was available.
+    late = "SELECT count(*) FROM demo.weather_forecast WHERE available_at > :now"
+    assert _count(engine, late, now=now_hour) == 0
+    runs_after_bootstrap = _count(engine, "SELECT count(*) FROM demo.ingestion_runs")
+    assert runs_after_bootstrap == 2 * len(DATASETS)
 
     second = jobs.demo_advance(seed=5)
     assert second.last_data_ts == now_hour + timedelta(hours=1)
     assert _count(engine, "SELECT count(*) FROM demo.load") == (hours + 1) * zones
-    assert _count(engine, "SELECT count(*) FROM demo.ingestion_runs") == 4
+    runs = _count(engine, "SELECT count(*) FROM demo.ingestion_runs")
+    assert runs == runs_after_bootstrap + len(DATASETS)
+
+    event = jobs.trigger_drift(seed=5, family="covariate")
+    assert event["source"] == "manual"
+    assert _count(engine, "SELECT count(*) FROM demo.demo_drift_overrides") == 1
+    listed = jobs.drift_events(5, now_hour, now_hour + timedelta(hours=3))
+    assert any(e["source"] == "manual" for e in listed)
 
     with engine.connect() as conn:
         before = conn.execute(text("SELECT sum(total_load_mw) FROM demo.load")).scalar_one()
@@ -104,7 +130,7 @@ def test_demo_jobs_bootstrap_tick_and_reset_in_demo_schema_only(engine):
     with engine.connect() as conn:
         after = conn.execute(text("SELECT sum(total_load_mw) FROM demo.load")).scalar_one()
     assert _count(engine, "SELECT count(*) FROM demo.load") == hours * zones
-    assert _count(engine, "SELECT count(*) FROM demo.ingestion_runs") == 2
+    assert _count(engine, "SELECT count(*) FROM demo.demo_drift_overrides") == 0
     assert before != after  # new seed, new data
 
 

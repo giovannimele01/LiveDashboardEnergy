@@ -39,7 +39,13 @@ def test_get_mode_lists_options_and_demo_settings(client):
     assert options["demo"]["available"] is True
     assert options["real"]["available"] is False
     assert body["demo"]["cadence_options_s"] == [10, 60, 3600, 86400]
-    assert body["demo"]["history_days"] == 30
+    assert body["demo"]["history_days"] == 1095
+    assert {f["id"] for f in body["demo"]["drift_families"]} == {
+        "covariate",
+        "concept",
+        "forecast",
+        "supply",
+    }
 
 
 def test_real_mode_is_refused_while_unavailable(client):
@@ -89,6 +95,21 @@ def test_drift_events_endpoint_validates_interval(client):
         params={"from": "2024-01-01T00:00:00Z", "to": "2026-02-01T00:00:00Z"},
     )
     assert too_long.status_code == 422
+
+
+def test_trigger_drift_and_list_incidents(client):
+    assert client.post("/api/demo/drift-events", json={"family": "concept"}).status_code == 409
+    client.put("/api/mode", json={"mode": "demo"})
+    wait_idle(_refresh(client))
+    created = client.post("/api/demo/drift-events", json={"family": "concept"})
+    assert created.status_code == 201
+    assert created.json()["source"] == "manual"
+    assert client.post("/api/demo/drift-events", json={"family": "x"}).status_code == 422
+    incidents = client.get(
+        "/api/demo/data-incidents",
+        params={"from": "2026-01-01T00:00:00Z", "to": "2026-01-02T00:00:00Z"},
+    )
+    assert incidents.status_code == 200 and incidents.json()[0]["kind"] == "gap"
 
 
 def test_websocket_receives_config_and_data_events(client):

@@ -74,6 +74,7 @@ class RefreshStateOut(BaseModel):
 class StatusOut(BaseModel):
     mode: DataMode | None
     demo_paused: bool
+    sim_now: datetime | None = None  # demo: the simulated clock
     refresh: RefreshStateOut
     datasets: list[DatasetStatusOut]
 

@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import type { DemoConfig } from "../api/client";
-import { describeCadence } from "../format";
-import { useResetDemo, useUpdateDemo } from "../hooks/useMode";
+import type { DemoConfig, DriftEvent } from "../api/client";
+import { describeCadence, describeDriftSubtype, formatDateTime } from "../format";
+import { useResetDemo, useTriggerDrift, useUpdateDemo } from "../hooks/useMode";
 import { CadencePicker } from "./CadencePicker";
 
 interface Props {
@@ -14,12 +14,16 @@ interface Props {
 export function DemoPanel({ demo, jobRunning }: Props) {
   const updateDemo = useUpdateDemo();
   const resetDemo = useResetDemo();
+  const triggerDrift = useTriggerDrift();
+  const [family, setFamily] = useState(demo.drift_families[0]?.id ?? "covariate");
   const [seedText, setSeedText] = useState("");
   const [confirming, setConfirming] = useState(false);
 
   const seed = seedText.trim() === "" ? null : Number(seedText);
   const seedValid = seed === null || (Number.isInteger(seed) && seed >= 0 && seed <= 2 ** 31 - 1);
-  const error = updateDemo.error?.message ?? resetDemo.error?.message;
+  const error =
+    updateDemo.error?.message ?? resetDemo.error?.message ?? triggerDrift.error?.message;
+  const triggered = triggerDrift.data;
 
   const reset = () => {
     resetDemo.mutate(seed, {
@@ -53,6 +57,36 @@ export function DemoPanel({ demo, jobRunning }: Props) {
         >
           {demo.paused ? "▶ Riprendi" : "❚❚ Pausa"}
         </button>
+
+        <div className="field">
+          <label htmlFor="drift-family">Innesca drift</label>
+          <div className="reset-confirm">
+            <select
+              id="drift-family"
+              value={family}
+              onChange={(e) => setFamily(e.target.value)}
+            >
+              {demo.drift_families.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="secondary"
+              disabled={triggerDrift.isPending || jobRunning}
+              onClick={() => triggerDrift.mutate(family)}
+            >
+              Innesca
+            </button>
+          </div>
+          <span className="hint">
+            {triggered
+              ? describeTriggered(triggered)
+              : "Parte dall'ora simulata corrente, per mostrare il drift in presentazione."}
+          </span>
+        </div>
 
         <div className="field reset-field">
           <label htmlFor="seed">Reset demo</label>
@@ -94,4 +128,10 @@ export function DemoPanel({ demo, jobRunning }: Props) {
       {error && <p className="error">{error}</p>}
     </section>
   );
+}
+
+function describeTriggered(event: DriftEvent): string {
+  const what = describeDriftSubtype(event.subtype);
+  const days = event.duration_hours ? ` per ${Math.round(event.duration_hours / 24)} giorni` : "";
+  return `Avviato: ${what} dalle ${formatDateTime(event.onset)}${days}`;
 }

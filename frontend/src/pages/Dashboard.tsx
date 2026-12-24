@@ -1,6 +1,7 @@
 import { useState } from "react";
 
-import type { ModeResponse } from "../api/client";
+import type { BootstrapProgress, ModeResponse } from "../api/client";
+import { BootstrapNotice } from "../components/BootstrapNotice";
 import { Controls } from "../components/Controls";
 import { DemoPanel } from "../components/DemoPanel";
 import { KpiTable } from "../components/KpiTable";
@@ -16,10 +17,11 @@ import {
 interface Props {
   config: ModeResponse;
   live: boolean;
+  bootstrap: BootstrapProgress | null;
   onChangeMode: () => void;
 }
 
-export function Dashboard({ config, live, onChangeMode }: Props) {
+export function Dashboard({ config, live, bootstrap, onChangeMode }: Props) {
   const datasetsQuery = useDatasets();
   const status = useStatus();
   const refresh = useRefresh();
@@ -43,7 +45,7 @@ export function Dashboard({ config, live, onChangeMode }: Props) {
           <h1>Energy Dashboard</h1>
           <p className="muted">
             {demo
-              ? "Dati simulati · carico e generazione elettrica"
+              ? "Dati simulati · carico, generazione elettrica e meteo"
               : "Dati pubblici Terna · carico e generazione elettrica in Italia"}
           </p>
         </div>
@@ -65,6 +67,10 @@ export function Dashboard({ config, live, onChangeMode }: Props) {
       </header>
 
       {datasetsQuery.isError && <p className="error">Backend non raggiungibile.</p>}
+
+      {demo && bootstrap && bootstrap.done < bootstrap.total && (
+        <BootstrapNotice progress={bootstrap} historyDays={config.demo.history_days} />
+      )}
 
       {demo && <DemoPanel demo={config.demo} jobRunning={status.data?.refresh.running ?? false} />}
 

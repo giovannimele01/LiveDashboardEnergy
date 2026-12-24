@@ -70,6 +70,8 @@ export interface RefreshState {
 export interface StatusResponse {
   mode: DataMode | null;
   demo_paused: boolean;
+  /** Demo: the simulated clock (the hour after the last generated one). */
+  sim_now: string | null;
   refresh: RefreshState;
   datasets: DatasetStatus[];
 }
@@ -88,6 +90,30 @@ export interface DemoConfig {
   cadence_options_s: number[];
   history_days: number;
   step_hours: number;
+  simulator_version: number;
+  drift_families: DriftFamily[];
+}
+
+export interface DriftFamily {
+  id: string;
+  label: string;
+}
+
+export interface DriftEvent {
+  family: string;
+  subtype: string;
+  onset: string;
+  kind: "sudden" | "gradual";
+  ramp_hours: number;
+  duration_hours: number | null;
+  params: Record<string, number>;
+  source: "random" | "manual";
+}
+
+export interface BootstrapProgress {
+  step: string;
+  done: number;
+  total: number;
 }
 
 export interface ModeResponse {
@@ -115,7 +141,9 @@ export type LiveEvent =
     }
   | { type: "refresh_failed"; mode: DataMode; kind: string; error: string | null }
   | { type: "refresh_rejected"; error: string }
-  | ({ type: "config_changed" } & ModeResponse);
+  | ({ type: "config_changed" } & ModeResponse)
+  | ({ type: "bootstrap_progress" } & BootstrapProgress)
+  | { type: "drift_triggered"; event: DriftEvent };
 
 export class ApiError extends Error {
   constructor(
@@ -156,6 +184,8 @@ export const api = {
     request<ModeResponse>("/demo", jsonBody("PATCH", update)),
   resetDemo: (seed: number | null) =>
     request<ModeResponse>("/demo/reset", jsonBody("POST", { seed })),
+  triggerDrift: (family: string) =>
+    request<DriftEvent>("/demo/drift-events", jsonBody("POST", { family })),
 };
 
 function jsonBody(method: string, body: unknown): RequestInit {

@@ -55,3 +55,23 @@ def smooth(seed: int, stream: str, hours: np.ndarray, period_h: float) -> np.nda
     a = normal(seed, stream, knot)
     b = normal(seed, stream, knot + 1)
     return np.asarray(a * (1.0 - w) + b * w)
+
+
+def smooth_keyed(
+    seed: int, stream: str, keys: np.ndarray, x: np.ndarray, period: float
+) -> np.ndarray:
+    """Like `smooth`, but one independent smooth curve per key (e.g. one per forecast run),
+    with unit variance at every point.
+
+    `keys` and `x` are broadcast together; values along `x` are correlated within a key.
+    """
+    k = np.asarray(keys, dtype=np.int64)
+    pos = np.asarray(x, dtype=np.float64) / period
+    knot = np.floor(pos).astype(np.int64)
+    frac = pos - knot
+    w = (1.0 - np.cos(np.pi * frac)) / 2.0
+    base = k << 20  # up to ~1M knots per key
+    a = normal(seed, stream, base + knot)
+    b = normal(seed, stream, base + knot + 1)
+    # Unit variance everywhere, not only on the knots (no artificial dips between them).
+    return np.asarray((a * (1.0 - w) + b * w) / np.sqrt((1.0 - w) ** 2 + w**2))

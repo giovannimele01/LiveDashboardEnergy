@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         refresh,
         ticker,
         notifier,
-        IngestionJobs(settings),
+        IngestionJobs(settings, notifier),
     )
     modes.load()
     app.state.services = Services(modes=modes, refresh=refresh, notifier=notifier)

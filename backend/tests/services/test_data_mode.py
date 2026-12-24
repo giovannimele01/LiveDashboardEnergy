@@ -1,13 +1,17 @@
 import pytest
 
+from app.ingestion.registry import DEMO_SIMULATOR_VERSION
 from app.services.data_mode import (
     CADENCE_OPTIONS_S,
+    DemoNotActiveError,
     InvalidSettingError,
     JobRunningError,
     ModeNotSelectedError,
     ModeUnavailableError,
 )
 from tests.fakes import MemoryStore, make_service, wait_idle
+
+CURRENT = {"cadence_s": 10, "seed": 42, "simulator_version": DEMO_SIMULATOR_VERSION}
 
 
 def test_starts_without_a_mode_and_without_ticks():
@@ -48,7 +52,9 @@ def test_demo_mode_persists_schedules_and_generates_history():
     assert service.schema() == "demo"
     assert store.data["data_mode"] == {"mode": "demo"}
     assert ticker.interval_s == 10
-    assert jobs.calls == [("demo_advance", 42)]  # first call bootstraps the history
+    # No data of the current simulator yet: the first job (re)generates the history.
+    assert jobs.calls == [("demo_reset", 42)]
+    assert store.data["demo"]["simulator_version"] == DEMO_SIMULATOR_VERSION
 
     ticker.fn()  # a scheduler tick advances one simulated hour
     wait_idle(refresh)
@@ -125,7 +131,7 @@ def test_reset_is_refused_while_a_job_runs():
     assert service.refresh_now() is False  # a tick is skipped too
     jobs.gate.set()
     wait_idle(refresh)
-    assert [c[0] for c in jobs.calls] == ["demo_advance"]
+    assert [c[0] for c in jobs.calls] == ["demo_reset"]
 
 
 def test_changes_are_published():
@@ -137,3 +143,46 @@ def test_changes_are_published():
     assert types[0] == "config_changed"
     assert notifier.events[0]["mode"] == "demo"
     assert "refresh_started" in types and "data_updated" in types
+
+
+def test_demo_data_of_the_current_simulator_is_kept():
+    store = MemoryStore({"data_mode": {"mode": "demo"}, "demo": dict(CURRENT)})
+    service, _, jobs, refresh = make_service(store)
+    assert service.refresh_now()
+    wait_idle(refresh)
+    assert jobs.calls == [("demo_advance", 42)]
+
+
+def test_demo_data_of_an_older_simulator_is_regenerated_once():
+    old = {**CURRENT, "simulator_version": 1}
+    store = MemoryStore({"data_mode": {"mode": "demo"}, "demo": old})
+    service, _, jobs, refresh = make_service(store)
+    service.refresh_now()
+    wait_idle(refresh)
+    service.refresh_now()
+    wait_idle(refresh)
+    assert jobs.calls == [("demo_reset", 42), ("demo_advance", 42)]
+    assert store.data["demo"]["simulator_version"] == DEMO_SIMULATOR_VERSION
+
+
+def test_trigger_drift_only_in_demo_mode():
+    service, _, jobs, refresh = make_service()
+    with pytest.raises(DemoNotActiveError):
+        service.trigger_drift("concept")
+    service.set_mode("demo")
+    wait_idle(refresh)
+    with pytest.raises(InvalidSettingError):
+        service.trigger_drift("unknown")
+    event = service.trigger_drift("concept")
+    assert event["source"] == "manual"
+    assert ("trigger_drift", "concept") in jobs.calls
+    published = [e for e in service._notifier.events if e["type"] == "drift_triggered"]
+    assert published and published[0]["event"]["family"] == "concept"
+
+
+def test_sim_now_only_in_demo_mode():
+    service, _, _, refresh = make_service()
+    assert service.sim_now() is None
+    service.set_mode("demo")
+    wait_idle(refresh)
+    assert service.sim_now() is not None

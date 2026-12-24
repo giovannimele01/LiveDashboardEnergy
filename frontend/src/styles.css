@@ -163,3 +163,9 @@ input[aria-invalid="true"] { border-color: var(--error); }
   .reset-field { margin-left: 0; }
   .segmented { flex-wrap: wrap; }
 }
+
+/* ---- Demo bootstrap progress ---- */
+.bootstrap { border-color: var(--accent); }
+.bootstrap p { margin: 0 0 12px; }
+.progress { height: 10px; border-radius: 5px; background: var(--accent-soft); overflow: hidden; margin-bottom: 6px; }
+.progress-bar { height: 100%; background: var(--accent); transition: width 0.3s; }

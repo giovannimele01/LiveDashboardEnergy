@@ -1,7 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { liveUpdatesUrl, type LiveEvent, type ModeResponse } from "../api/client";
+import {
+  liveUpdatesUrl,
+  type BootstrapProgress,
+  type LiveEvent,
+  type ModeResponse,
+} from "../api/client";
 
 const MIN_DELAY_MS = 1_000;
 const MAX_DELAY_MS = 30_000;
@@ -10,9 +15,11 @@ const MAX_DELAY_MS = 30_000;
  * Keeps a WebSocket open on /api/ws and turns backend events into query invalidations.
  * Reconnects automatically with exponential backoff (and jitter) when the link drops.
  */
-export function useLiveUpdates(): { connected: boolean } {
+export function useLiveUpdates(): { connected: boolean; bootstrap: BootstrapProgress | null } {
   const queryClient = useQueryClient();
   const [connected, setConnected] = useState(false);
+  // Progress of the demo history generation, while it runs.
+  const [bootstrap, setBootstrap] = useState<BootstrapProgress | null>(null);
 
   useEffect(() => {
     let socket: WebSocket | null = null;
@@ -23,13 +30,22 @@ export function useLiveUpdates(): { connected: boolean } {
     const onEvent = (event: LiveEvent) => {
       switch (event.type) {
         case "data_updated":
+          setBootstrap(null);
           void queryClient.invalidateQueries({ queryKey: ["aggregate"] });
           void queryClient.invalidateQueries({ queryKey: ["status"] });
           break;
-        case "refresh_started":
         case "refresh_failed":
+          setBootstrap(null);
           void queryClient.invalidateQueries({ queryKey: ["status"] });
           break;
+        case "refresh_started":
+          void queryClient.invalidateQueries({ queryKey: ["status"] });
+          break;
+        case "bootstrap_progress": {
+          const { type: _type, ...progress } = event;
+          setBootstrap(progress);
+          break;
+        }
         case "config_changed": {
           const { type: _type, ...config } = event;
           queryClient.setQueryData<ModeResponse>(["mode"], config);
@@ -76,5 +92,5 @@ export function useLiveUpdates(): { connected: boolean } {
     };
   }, [queryClient]);
 
-  return { connected };
+  return { connected, bootstrap };
 }

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import Table
 
-from app.db.models import Generation, Load
+from app.db.models import Generation, Load, WeatherObservation
 from app.domain.energy import SOURCE_LABELS, TOTAL_ZONE, ZONE_LABELS
 
 
@@ -107,6 +107,42 @@ CATALOG: dict[str, DatasetDef] = {
                 "max",
                 "generation_gwh",
                 "Ora di massima produzione nel periodo",
+            ),
+        ),
+    ),
+    "weather": DatasetDef(
+        id="weather",
+        label="Temperatura",
+        description="Temperatura osservata per zona di mercato (una città per zona)",
+        table=WeatherObservation.__table__,  # type: ignore[arg-type]
+        dimension_column="zone",
+        dimension_label="Zona di mercato",
+        member_labels=ZONE_LABELS,
+        total_member=None,
+        metrics=(
+            Metric(
+                "avg_temperature",
+                "Temperatura media",
+                "°C",
+                "avg",
+                "temperature_c",
+                "Media delle temperature orarie nel periodo",
+            ),
+            Metric(
+                "max_temperature",
+                "Temperatura massima",
+                "°C",
+                "max",
+                "temperature_c",
+                "Valore orario più alto nel periodo",
+            ),
+            Metric(
+                "min_temperature",
+                "Temperatura minima",
+                "°C",
+                "min",
+                "temperature_c",
+                "Valore orario più basso nel periodo",
             ),
         ),
     ),

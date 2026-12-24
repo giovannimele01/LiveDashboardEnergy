@@ -26,6 +26,10 @@ dev = [
     "pytest-cov>=5.0",
     "pre-commit>=3.8",
 ]
+# Development tools that are not needed by the app or the tests (scripts/).
+report = [
+    "matplotlib>=3.8",
+]
 
 [build-system]
 requires = ["setuptools>=68"]
