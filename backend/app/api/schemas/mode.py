@@ -13,6 +13,11 @@ class ModeOptionOut(BaseModel):
     reason: str | None
 
 
+class DriftFamilyOut(BaseModel):
+    id: str
+    label: str
+
+
 class DemoConfigOut(BaseModel):
     cadence_s: int
     seed: int
@@ -20,6 +25,8 @@ class DemoConfigOut(BaseModel):
     cadence_options_s: list[int]
     history_days: int
     step_hours: int
+    simulator_version: int
+    drift_families: list[DriftFamilyOut]
 
 
 class ModeOut(BaseModel):
@@ -42,7 +49,23 @@ class DemoResetIn(BaseModel):
 
 
 class DriftEventOut(BaseModel):
+    family: str
+    subtype: str
     onset: datetime
     kind: str
     ramp_hours: int
+    duration_hours: int | None
     params: dict[str, float]
+    source: str
+
+
+class DriftTriggerIn(BaseModel):
+    family: str
+
+
+class DataIncidentOut(BaseModel):
+    kind: str
+    zone: str | None
+    start: datetime
+    hours: int
+    detail: dict[str, float]

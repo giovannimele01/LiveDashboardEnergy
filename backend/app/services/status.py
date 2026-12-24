@@ -24,6 +24,7 @@ def get_status(conn: Connection, modes: DataModeService, refresh: RefreshService
     return {
         "mode": modes.mode,
         "demo_paused": modes.demo.paused,
+        "sim_now": modes.sim_now(),
         "refresh": refresh.snapshot(),
         "datasets": datasets,
     }

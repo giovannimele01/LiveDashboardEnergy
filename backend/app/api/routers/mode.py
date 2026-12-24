@@ -4,8 +4,21 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.api.deps import ServicesDep, get_current_user
-from app.api.schemas.mode import DemoResetIn, DemoSettingsIn, DriftEventOut, ModeIn, ModeOut
-from app.services.data_mode import InvalidSettingError, JobRunningError, ModeUnavailableError
+from app.api.schemas.mode import (
+    DataIncidentOut,
+    DemoResetIn,
+    DemoSettingsIn,
+    DriftEventOut,
+    DriftTriggerIn,
+    ModeIn,
+    ModeOut,
+)
+from app.services.data_mode import (
+    DemoNotActiveError,
+    InvalidSettingError,
+    JobRunningError,
+    ModeUnavailableError,
+)
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
@@ -47,6 +60,13 @@ def reset_demo(body: DemoResetIn, services: ServicesDep) -> object:
     return services.modes.describe()
 
 
+def _check_interval(start: datetime, end: datetime) -> None:
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(422, "Date con fuso orario (UTC)")
+    if not timedelta(0) <= end - start <= MAX_DRIFT_SPAN:
+        raise HTTPException(422, "Intervallo non valido (massimo 366 giorni)")
+
+
 @router.get("/demo/drift-events", response_model=list[DriftEventOut])
 def drift_events(
     services: ServicesDep,
@@ -54,8 +74,31 @@ def drift_events(
     end: Annotated[datetime, Query(alias="to")],
 ) -> object:
     """Drift events of the demo simulator: ground truth for drift detection / retraining."""
-    if start.tzinfo is None or end.tzinfo is None:
-        raise HTTPException(422, "Date con fuso orario (UTC)")
-    if not timedelta(0) <= end - start <= MAX_DRIFT_SPAN:
-        raise HTTPException(422, "Intervallo non valido (massimo 366 giorni)")
+    _check_interval(start, end)
     return services.modes.drift_events(start, end)
+
+
+@router.post(
+    "/demo/drift-events", response_model=DriftEventOut, status_code=status.HTTP_201_CREATED
+)
+def trigger_drift(body: DriftTriggerIn, services: ServicesDep) -> object:
+    """Start a drift event of the given family at the current simulated hour."""
+    try:
+        return services.modes.trigger_drift(body.family)
+    except InvalidSettingError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (DemoNotActiveError, JobRunningError) as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except RuntimeError as exc:  # e.g. no demo data yet
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
+
+@router.get("/demo/data-incidents", response_model=list[DataIncidentOut])
+def data_incidents(
+    services: ServicesDep,
+    start: Annotated[datetime, Query(alias="from")],
+    end: Annotated[datetime, Query(alias="to")],
+) -> object:
+    """Data quality incidents of the demo load feed: ground truth for data checks."""
+    _check_interval(start, end)
+    return services.modes.data_incidents(start, end)
