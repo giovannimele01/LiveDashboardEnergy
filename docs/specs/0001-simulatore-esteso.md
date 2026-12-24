@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Stato | **Approvata** |
+| Stato | **Implementata** (`feature/simulator-v2`) |
 | Data | 2026-12-24 |
 | Ambito | `backend/app/ingestion/sources/demo/`, nuovi dataset meteo, bootstrap della demo |
 | Fuori ambito | modello di ML, MLOps, stack tecnico (spec successiva) |
@@ -63,6 +63,10 @@ di cui il monitoraggio si deve accorgere.
 - **Obiettivo di prestazioni:** bootstrap completo in meno di 60 s sulla macchina di sviluppo. Se l'upsert
   in batch non basta per le previsioni meteo, che sono il volume maggiore, si valuta `COPY` in una tabella
   di staging seguito da un merge.
+- **Misurato in implementazione:** con `COPY` + merge il bootstrap è sceso da 232 s a circa 73–90 s su
+  PostgreSQL locale e circa 110–120 s in Docker su Windows. Il limite è la scrittura su disco del database (le
+  previsioni meteo, ~920.000 righe con tre indici). L'obiettivo dei 60 s non è raggiunto; la barra di
+  avanzamento rende l'attesa accettabile, ed eseguire le pipeline in parallelo non ha dato benefici in Docker.
 
 Volumi stimati su 3 anni:
 
