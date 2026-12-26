@@ -23,27 +23,15 @@ docker compose up -d --build
   stanno nel database `mlflow` dello stesso Postgres (creato al primo avvio), i modelli nel volume
   `mlartifacts`. Senza `MLFLOW_TRACKING_URI` il backend usa un registry in memoria.
 
-**Previsione del carico (solo dati demo).** Alla prima occasione, per ogni "mondo" demo (cambia a
-ogni reset), il backend addestra il modello sugli ultimi 2 anni e ricostruisce le previsioni delle
-ultime 8 settimane (un modello per settimana, ciascuno con i soli dati precedenti: circa un minuto).
-Da lì, ogni giorno simulato alle 10:00 pubblica la previsione oraria del giorno dopo, insieme al
-riferimento "stessa ora della settimana precedente". Senza modello pubblica il riferimento, marcato
-come ripiego. Esperimenti e modelli si vedono in MLflow come `load-forecast-demo-<world_id>`.
-Ogni giorno valutato (24 ore dopo la sua fine) passa dai controlli del monitoraggio: skill a 28 giorni,
-Page-Hinkley sull'errore giornaliero, KS sugli input e qualità dei dati. Le soglie sono tarate con
-`python scripts/monitoring_report.py` (spec 0002, §16).
-Ogni 7 giorni di dati, o a un allarme di Page-Hinkley o di skill, un retraining confronta la stessa ricetta
-(walk-forward sulle ultime 4 settimane) con le previsioni pubblicate davvero e la promuove se è migliore.
+**Previsione del carico (solo dati demo).** Ogni giorno alle 10:00 (orologio dei dati) il backend pubblica
+la previsione oraria del carico nazionale per il giorno dopo, con un modello XGBoost confrontato con la
+stessa ora della settimana precedente. Il modello è valutato ogni giorno e monitorato (skill, Page-Hinkley,
+KS sugli input); è riaddestrato ogni settimana o su allarme, e promosso solo se migliora le previsioni
+pubblicate. Si può tornare a una versione precedente con un rollback manuale. Modelli ed esperimenti sono
+in MLflow; tutto il resto è nella scheda **Previsione** della dashboard (http://localhost:8080/#previsione).
 
-La scheda **Previsione** della dashboard (http://localhost:8080/#previsione) mostra:
-- il modello in uso e la storia delle versioni, con il pulsante «Rimetti in uso» per il rollback;
-- il carico orario effettivo, la previsione e la settimana precedente (7, 14 o 28 giorni);
-- l'errore giornaliero e la skill mobile rispetto alle soglie del 30% (accettabile) e del 40% (obiettivo);
-- l'ultimo valore di ogni controllo del monitoraggio e gli allarmi.
-
-L'interruttore «Confronta con i drift veri», spento di default, aggiunge l'inizio dei drift del simulatore sui
-grafici, l'attribuzione di ogni allarme e quanti drift il monitoraggio ha rilevato. Serve solo a valutare il
-monitoraggio: in esercizio questi dati non esistono e il ML non li usa mai.
+Architettura, ciclo giornaliero, lettura della pagina, di MLflow e del monitoraggio, cosa fare in caso di
+allarme: **[guida al ML](docs/ml.md)** (in inglese). Scelte di progetto: [spec 0002](docs/specs/0002-forecasting-mlops.md).
 
 Al primo avvio la dashboard chiede **da dove arrivano i dati**:
 
@@ -168,3 +156,4 @@ tabella `alembic_version`; le tabelle applicative (es. `app_settings`) esistono 
 ## Contribuire e CI
 
 Workflow Git, hook pre-commit/pre-push, CI e immagini Docker: vedi [CONTRIBUTING.md](CONTRIBUTING.md).
+Le novità di ogni versione sono in [CHANGELOG.md](CHANGELOG.md).
