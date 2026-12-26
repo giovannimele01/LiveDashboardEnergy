@@ -16,12 +16,10 @@ import {
 
 interface Props {
   config: ModeResponse;
-  live: boolean;
   bootstrap: BootstrapProgress | null;
-  onChangeMode: () => void;
 }
 
-export function Dashboard({ config, live, bootstrap, onChangeMode }: Props) {
+export function Dashboard({ config, bootstrap }: Props) {
   const datasetsQuery = useDatasets();
   const status = useStatus();
   const refresh = useRefresh();
@@ -39,32 +37,7 @@ export function Dashboard({ config, live, bootstrap, onChangeMode }: Props) {
   const aggregate = useAggregate(dataset?.id, metric?.id, debouncedDays);
 
   return (
-    <div className="page">
-      <header className="header">
-        <div>
-          <h1>Energy Dashboard</h1>
-          <p className="muted">
-            {demo
-              ? "Dati simulati · carico, generazione elettrica e meteo"
-              : "Dati pubblici Terna · carico e generazione elettrica in Italia"}
-          </p>
-        </div>
-        <div className="header-actions">
-          <span
-            className={`live${live ? " on" : ""}`}
-            title={live ? "Aggiornamenti in tempo reale attivi" : "Riconnessione in corso…"}
-          >
-            <span className="live-dot" aria-hidden="true" />
-            {live ? "Live" : "Offline"}
-          </span>
-          <span className={`badge${demo ? " badge-demo" : ""}`}>
-            {demo ? "DEMO" : "Dati reali"}
-          </span>
-          <button type="button" className="secondary" onClick={onChangeMode}>
-            Cambia sorgente
-          </button>
-        </div>
-      </header>
+    <>
 
       {datasetsQuery.isError && <p className="error">Backend non raggiungibile.</p>}
 
@@ -119,6 +92,6 @@ export function Dashboard({ config, live, bootstrap, onChangeMode }: Props) {
           </section>
         </>
       )}
-    </div>
+    </>
   );
 }

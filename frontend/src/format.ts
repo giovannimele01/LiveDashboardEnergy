@@ -53,3 +53,40 @@ const DRIFT_SUBTYPES: Record<string, string> = {
 export function describeDriftSubtype(subtype: string): string {
   return DRIFT_SUBTYPES[subtype] ?? subtype;
 }
+
+const dayFormat = new Intl.DateTimeFormat("it-IT", {
+  timeZone: "Europe/Rome",
+  day: "2-digit",
+  month: "2-digit",
+});
+const weekdayFormat = new Intl.DateTimeFormat("it-IT", {
+  timeZone: "Europe/Rome",
+  weekday: "short",
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Axis tick of a time chart: "12/02" (Rome). */
+export function formatTick(ms: number): string {
+  return dayFormat.format(new Date(ms));
+}
+
+/** Tooltip title of an hourly chart: "gio 12/02, 14:00" (Rome). */
+export function formatHour(ms: number): string {
+  return weekdayFormat.format(new Date(ms));
+}
+
+/** A local day "YYYY-MM-DD" as "12/02/2026". */
+export function formatDay(day: string | null | undefined): string {
+  if (!day) return "—";
+  const [y, m, d] = day.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+/** 6.1734 -> "6,17%"; null -> "—". */
+export function formatPercent(value: number | null | undefined, digits = 2): string {
+  if (value === null || value === undefined) return "—";
+  return `${value.toLocaleString("it-IT", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+}

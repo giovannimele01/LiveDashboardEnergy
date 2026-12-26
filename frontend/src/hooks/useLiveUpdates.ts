@@ -5,6 +5,7 @@ import {
   liveUpdatesUrl,
   type BootstrapProgress,
   type LiveEvent,
+  type MlProgress,
   type ModeResponse,
 } from "../api/client";
 import { throttle } from "../throttle";
@@ -18,11 +19,17 @@ const MIN_RELOAD_MS = 3_000;
  * Keeps a WebSocket open on /api/ws and turns backend events into query invalidations.
  * Reconnects automatically with exponential backoff (and jitter) when the link drops.
  */
-export function useLiveUpdates(): { connected: boolean; bootstrap: BootstrapProgress | null } {
+export function useLiveUpdates(): {
+  connected: boolean;
+  bootstrap: BootstrapProgress | null;
+  mlProgress: MlProgress | null;
+} {
   const queryClient = useQueryClient();
   const [connected, setConnected] = useState(false);
   // Progress of the demo history generation, while it runs.
   const [bootstrap, setBootstrap] = useState<BootstrapProgress | null>(null);
+  // Progress of the ML jobs (first training, backfill, retraining), while they run.
+  const [mlProgress, setMlProgress] = useState<MlProgress | null>(null);
 
   useEffect(() => {
     let socket: WebSocket | null = null;
@@ -32,6 +39,11 @@ export function useLiveUpdates(): { connected: boolean; bootstrap: BootstrapProg
     const reloadData = throttle(() => {
       void queryClient.invalidateQueries({ queryKey: ["aggregate"] });
       void queryClient.invalidateQueries({ queryKey: ["status"] });
+      // New actuals complete the forecast chart; the forecast job may have scored a new day.
+      void queryClient.invalidateQueries({ queryKey: ["ml"] });
+    }, MIN_RELOAD_MS);
+    const reloadMl = throttle(() => {
+      void queryClient.invalidateQueries({ queryKey: ["ml"] });
     }, MIN_RELOAD_MS);
 
     const onEvent = (event: LiveEvent) => {
@@ -52,6 +64,18 @@ export function useLiveUpdates(): { connected: boolean; bootstrap: BootstrapProg
           setBootstrap(progress);
           break;
         }
+        case "ml_progress": {
+          const { type: _type, ...progress } = event;
+          setMlProgress(progress.done < progress.total ? progress : null);
+          if (progress.done >= progress.total) reloadMl.call();
+          break;
+        }
+        case "forecast_issued":
+        case "model_trained":
+        case "model_promoted":
+        case "ml_alert":
+          reloadMl.call();
+          break;
         case "config_changed": {
           const { type: _type, ...config } = event;
           queryClient.setQueryData<ModeResponse>(["mode"], config);
@@ -95,9 +119,10 @@ export function useLiveUpdates(): { connected: boolean; bootstrap: BootstrapProg
       disposed = true;
       clearTimeout(retryTimer);
       reloadData.cancel();
+      reloadMl.cancel();
       socket?.close();
     };
   }, [queryClient]);
 
-  return { connected, bootstrap };
+  return { connected, bootstrap, mlProgress };
 }
