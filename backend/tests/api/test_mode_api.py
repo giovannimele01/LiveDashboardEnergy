@@ -38,7 +38,7 @@ def test_get_mode_lists_options_and_demo_settings(client):
     options = {o["id"]: o for o in body["options"]}
     assert options["demo"]["available"] is True
     assert options["real"]["available"] is False
-    assert body["demo"]["cadence_options_s"] == [10, 60, 3600, 86400]
+    assert body["demo"]["cadence_options_s"] == [1, 10, 60, 3600, 86400]
     assert body["demo"]["history_days"] == 1095
     assert {f["id"] for f in body["demo"]["drift_families"]} == {
         "covariate",
