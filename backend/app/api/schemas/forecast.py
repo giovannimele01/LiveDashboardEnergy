@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel
@@ -48,3 +48,43 @@ class ModelsOut(BaseModel):
     runs: list[MlRunOut]
     running: bool
     registry_error: str | None
+
+
+class DailyScoreOut(BaseModel):
+    target_day: date
+    model: str
+    hours: int
+    mape: float | None
+    naive_mape: float | None
+    mae_mw: float | None
+    peak_error: float | None
+    skill: float | None
+    mape_7d: float | None
+    naive_mape_7d: float | None
+    skill_7d: float | None
+    days_7d: int
+    mape_28d: float | None
+    naive_mape_28d: float | None
+    skill_28d: float | None
+    days_28d: int
+
+
+class CheckOut(BaseModel):
+    day: date
+    name: str
+    family: str  # performance | concept | data_drift | input_quality
+    value: float | None
+    threshold: float | None
+    alert: bool  # the value is beyond the threshold
+    raised: bool  # a new alarm
+    details: dict[str, Any] | None
+
+
+class AlertOut(BaseModel):
+    day: date
+    name: str
+    family: str
+    value: float | None
+    threshold: float | None
+    details: dict[str, Any] | None
+    created_at: datetime

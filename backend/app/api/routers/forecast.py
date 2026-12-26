@@ -1,12 +1,12 @@
-"""Day-ahead load forecast: published forecasts and model versions (demo data only)."""
+"""Day-ahead load forecast: forecasts, scores, monitoring, model versions (demo data only)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.api.deps import ServicesDep, get_current_user
-from app.api.schemas.forecast import ForecastOut, ModelsOut
+from app.api.schemas.forecast import AlertOut, CheckOut, DailyScoreOut, ForecastOut, ModelsOut
 from app.services.forecast import MlNotAvailableError
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
@@ -37,5 +37,46 @@ def get_models(services: ServicesDep) -> object:
     """Registered versions of the current demo world, the champion, the latest ML jobs."""
     try:
         return services.forecast.models()
+    except MlNotAvailableError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
+
+@router.get("/forecast/scores", response_model=list[DailyScoreOut])
+def get_scores(
+    services: ServicesDep,
+    start: Annotated[date | None, Query(alias="from")] = None,
+    end: Annotated[date | None, Query(alias="to")] = None,
+) -> object:
+    """Evaluated days (local dates): errors of the forecast and of the benchmark, skill, and
+    their 7- and 28-day rolling values. Without dates: the last 8 weeks."""
+    try:
+        return services.forecast.scores(start, end)
+    except MlNotAvailableError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/monitoring/checks", response_model=list[CheckOut])
+def get_checks(
+    services: ServicesDep,
+    name: str | None = None,
+    start: Annotated[date | None, Query(alias="from")] = None,
+    end: Annotated[date | None, Query(alias="to")] = None,
+) -> object:
+    """Values of the monitoring checks with their thresholds (one check with `name`)."""
+    try:
+        return services.forecast.checks(start, end, name)
+    except MlNotAvailableError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/monitoring/alerts", response_model=list[AlertOut])
+def get_alerts(services: ServicesDep, limit: Annotated[int, Query(ge=1, le=500)] = 50) -> object:
+    """Alarms raised by the monitoring, most recent first."""
+    try:
+        return services.forecast.alerts(limit)
     except MlNotAvailableError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
