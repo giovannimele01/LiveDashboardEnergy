@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     ml_decision_hour: int = 10  # local time (Europe/Rome) of the daily forecast of D+1
     ml_train_window_days: int = 730  # sliding training window
     ml_backfill_weeks: int = 8  # forecast history rebuilt after the first training
+    # Monitoring (spec 0002, §8; tuned with scripts/monitoring_report.py).
+    ml_skill_alert: float = 0.30  # alarm when the 28-day skill falls below
+    ml_ph_delta: float = 0.5  # Page-Hinkley tolerance (percentage points of daily MAPE)
+    ml_ph_threshold: float = 9.0  # Page-Hinkley alarm level
+    ml_alert_quiet_days: int = 7  # an ongoing condition is not raised again within this period
 
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:8080"]
     log_level: str = "INFO"

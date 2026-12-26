@@ -25,6 +25,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import numpy as np
+import pandas as pd
 from sqlalchemy import Engine
 
 from app.core.config import Settings
@@ -43,7 +44,10 @@ from app.ml.forecasting import (
     live_window,
     training_window,
 )
+from app.ml.model import LoadForecaster
+from app.ml.monitoring import CHECK_FAMILIES
 from app.ml.registry import ModelRegistry, build_registry, registry_name
+from app.services.monitoring import ForecastMonitor
 from app.services.notifier import Notifier
 
 logger = logging.getLogger(__name__)
@@ -90,6 +94,7 @@ class ForecastService:
         )
         self._background = background
         self._clock = clock
+        self.monitor = ForecastMonitor(settings, engine, notifier)
         self._registries: dict[str, ModelRegistry] = {}
         # World -> clock of the last failed first training (inf once it succeeded).
         self._trained: dict[str, float] = {}
@@ -159,6 +164,8 @@ class ForecastService:
                 done = ml_repo.forecast_issued(conn, decision_time(day, hour).to_pydatetime())
             if not done:
                 self._daily_forecast(world, registry, day, LIVE)
+            self._check_world(world)
+            self.monitor.evaluate(now)
         except WorldChangedError:
             logger.info("Demo reset during an ML job: results discarded")
         except Exception:
@@ -301,6 +308,30 @@ class ForecastService:
                 "degraded": degraded,
             }
         )
+        if kind == LIVE:
+            self._input_checks(world, day, model, label, published, notes)
+
+    def _input_checks(
+        self,
+        world: str,
+        day: date,
+        model: LoadForecaster | None,
+        version: str,
+        published: pd.DataFrame,
+        notes: list[str],
+    ) -> None:
+        """Monitoring of the inputs of a live forecast; its failure never fails the forecast."""
+        fallback_hours = int((published["kind"] == FALLBACK).sum())
+        degraded = bool(published["degraded"].any())
+        try:
+            self._check_world(world)
+            self.monitor.input_quality(day, fallback_hours, degraded, notes)
+            if model is not None:
+                self.monitor.data_drift(day, registry_name("demo", world), version, model)
+        except WorldChangedError:
+            raise
+        except Exception:
+            logger.exception("Input monitoring failed for %s", day)
 
     # ---- reads (API) -------------------------------------------------------------------
 
@@ -321,6 +352,31 @@ class ForecastService:
         with self._engine.connect() as conn:
             points = ml_repo.forecast_series(conn, start, end, TOTAL_ZONE)
         return {"start": start, "end": end, "points": points}
+
+    def scores(self, start: date | None, end: date | None) -> list[dict[str, Any]]:
+        """Daily scores with 7- and 28-day rolling metrics (default: the last 8 weeks)."""
+        self._require()
+        end = end or latest_decision_day(self._data_clock() or datetime.now(UTC))
+        start = start or end - timedelta(days=55)
+        if end < start or end - start > MAX_SPAN:
+            raise ValueError(f"Intervallo non valido (massimo {MAX_SPAN.days} giorni)")
+        return self.monitor.scores(start, end)
+
+    def checks(
+        self, start: date | None, end: date | None, name: str | None
+    ) -> list[dict[str, Any]]:
+        self._require()
+        if name is not None and name not in CHECK_FAMILIES:
+            raise ValueError(f"Controllo sconosciuto: {name}. Ammessi: {sorted(CHECK_FAMILIES)}")
+        end = end or latest_decision_day(self._data_clock() or datetime.now(UTC))
+        start = start or end - timedelta(days=55)
+        if end < start or end - start > MAX_SPAN:
+            raise ValueError(f"Intervallo non valido (massimo {MAX_SPAN.days} giorni)")
+        return self.monitor.checks(start, end, name)
+
+    def alerts(self, limit: int = 50) -> list[dict[str, Any]]:
+        self._require()
+        return self.monitor.alerts(limit)
 
     def models(self) -> dict[str, Any]:
         world = self._require()
