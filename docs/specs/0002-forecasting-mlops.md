@@ -199,8 +199,19 @@ retraining dopo un concept drift si vede nel confronto.
 Dopo il bootstrap dei dati, il primo addestramento usa la stessa procedura del §7.2 sulle ultime
 **8 settimane**: un modello per settimana, ognuno addestrato solo con i dati precedenti. Le previsioni
 ottenute vanno in `load_forecasts` marcate **backfill**, così la dashboard non parte vuota e i numeri sono
-onesti. L'ultimo modello diventa il primo champion. Il bootstrap mostra due nuovi step di avanzamento:
-`training` e `backfill`.
+onesti. L'ultimo modello diventa il primo champion se batte la settimana precedente.
+
+Scelte fatte in fase C:
+
+- L'addestramento parte **dopo** la generazione dei dati, in un thread separato, e annuncia il suo
+  avanzamento con un evento proprio (`ml_progress`, step `training` e `backfill`) invece di allungare la
+  schermata di bootstrap: la dashboard è usabile subito, la pagina "Previsione" mostrerà l'avanzamento.
+- Parte anche su una demo già esistente senza champion (es. dopo l'aggiornamento del backend) e, se il
+  registry non risponde, riprova dopo un minuto.
+- Durante l'addestramento (circa un minuto) l'orologio dei dati avanza: i giorni passati nel frattempo
+  vengono previsti con il nuovo modello e marcati **backfill**, perché quel modello non li ha visti.
+- Le righe del backfill hanno `model = "backfill"`: i modelli settimanali non vengono registrati, solo
+  l'ultimo.
 
 ### 7.4 Un "mondo" demo per volta
 

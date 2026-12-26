@@ -23,6 +23,13 @@ docker compose up -d --build
   stanno nel database `mlflow` dello stesso Postgres (creato al primo avvio), i modelli nel volume
   `mlartifacts`. Senza `MLFLOW_TRACKING_URI` il backend usa un registry in memoria.
 
+**Previsione del carico (solo dati demo).** Alla prima occasione, per ogni "mondo" demo (cambia a
+ogni reset), il backend addestra il modello sugli ultimi 2 anni e ricostruisce le previsioni delle
+ultime 8 settimane (un modello per settimana, ciascuno con i soli dati precedenti: circa un minuto).
+Da lì, ogni giorno simulato alle 10:00 pubblica la previsione oraria del giorno dopo, insieme al
+riferimento "stessa ora della settimana precedente". Senza modello pubblica il riferimento, marcato
+come ripiego. Esperimenti e modelli si vedono in MLflow come `load-forecast-demo-<world_id>`.
+
 Al primo avvio la dashboard chiede **da dove arrivano i dati**:
 
 | Modalità | Sorgente | Schema Postgres | Aggiornamento |
@@ -102,7 +109,9 @@ In `.env` imposta `TERNA_CLIENT_ID` e `TERNA_CLIENT_SECRET`, poi `docker compose
 | GET | `/api/data/{dataset}/aggregate?metric=&days=` | valore per zona/fonte negli ultimi N giorni di dati |
 | POST | `/api/refresh` | dati reali: scarica la finestra; demo: avanza di 1 ora (409 se già in corso) |
 | GET | `/api/status` | modalità, ora simulata (`sim_now`), stato del job, ultimo dato e ultimo run per dataset |
-| WS | `/api/ws` | eventi `refresh_started`, `bootstrap_progress`, `data_updated`, `refresh_failed`, `config_changed`, `drift_triggered`; accetta `{"type": "refresh"}` |
+| GET | `/api/forecast?from=&to=` | previsione del carico (solo demo): per ora effettivo, previsione pubblicata, settimana precedente, tipo (`live`, `backfill`, `fallback`), flag degradata. Senza date: ultime 2 settimane fino a D+1 |
+| GET | `/api/models` | modelli del mondo demo corrente: versioni con metriche, champion, ultimi job ML |
+| WS | `/api/ws` | eventi `refresh_started`, `bootstrap_progress`, `data_updated`, `refresh_failed`, `config_changed`, `drift_triggered`, `ml_progress`, `model_promoted`, `forecast_issued`; accetta `{"type": "refresh"}` |
 
 ## Sviluppo
 
