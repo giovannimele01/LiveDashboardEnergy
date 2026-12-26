@@ -23,6 +23,8 @@ class JobResult:
 
 
 Job = Callable[[], JobResult]
+# Called after every job with (mode, kind, status), e.g. to run the forecast on new data.
+JobListener = Callable[[str | None, str | None, str], None]
 
 
 @dataclass
@@ -47,6 +49,10 @@ class RefreshService:
         self._lock = threading.Lock()
         self._state = RefreshState()
         self._state_lock = threading.Lock()
+        self._listeners: list[JobListener] = []
+
+    def add_listener(self, listener: JobListener) -> None:
+        self._listeners.append(listener)
 
     @property
     def running(self) -> bool:
@@ -96,6 +102,11 @@ class RefreshService:
                 self._notify_end(started, status, error, per_dataset, last_ts)
             finally:
                 self._lock.release()
+            for listener in self._listeners:
+                try:
+                    listener(started.mode, started.kind, status)
+                except Exception:
+                    logger.exception("Job listener failed")
 
     def _notify_end(
         self,

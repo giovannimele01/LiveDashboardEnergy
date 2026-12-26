@@ -13,6 +13,7 @@ import logging
 import random
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
@@ -77,6 +78,13 @@ class DemoConfig:
     cadence_s: int
     seed: int
     paused: bool = False
+    # Identifies the generated data: changes at every reset, so that models trained on a
+    # previous demo "world" are never used on the new one (spec 0002, §7.4).
+    world_id: str = ""
+
+
+def new_world_id() -> str:
+    return uuid.uuid4().hex[:8]
 
 
 class SettingsStore(Protocol):
@@ -161,8 +169,11 @@ class DataModeService:
                 cadence_s=cadence if cadence in CADENCE_OPTIONS_S else self._demo.cadence_s,
                 seed=int(stored_demo.get("seed", self._demo.seed)),
                 paused=bool(stored_demo.get("paused", False)),
+                world_id=str(stored_demo.get("world_id") or new_world_id()),
             )
             self._demo_stale = stored_demo.get("simulator_version") != DEMO_SIMULATOR_VERSION
+            if stored_demo and not stored_demo.get("world_id"):
+                self._set_demo(self._demo)  # demo created before world ids: keep this one
             mode = (self._store.get(_MODE_KEY) or {}).get("mode")
             self._mode = (
                 mode if mode in DATA_MODES and self.unavailable_reason(mode) is None else None
@@ -177,6 +188,10 @@ class DataModeService:
     @property
     def demo(self) -> DemoConfig:
         return self._demo
+
+    def world_id(self) -> str | None:
+        """Current demo world, None outside demo mode (the forecast runs on demo data only)."""
+        return self._demo.world_id if self._mode == "demo" else None
 
     def schema(self) -> str:
         """Schema the dashboard reads from (real data until a mode is chosen)."""
@@ -246,7 +261,7 @@ class DataModeService:
         with self._lock:
             new_seed = random.randint(0, MAX_SEED) if seed is None else seed
             self._demo_stale = False  # the reset regenerates with the current simulator
-            self._set_demo(replace(self._demo, seed=new_seed))
+            self._set_demo(replace(self._demo, seed=new_seed, world_id=new_world_id()))
         self._publish_config()
         if not self._refresh.start(
             lambda: self._jobs.demo_reset(new_seed), mode="demo", kind="demo_reset"
@@ -273,7 +288,7 @@ class DataModeService:
                     )
                     if started:
                         self._demo_stale = False
-                        self._set_demo(self._demo)
+                        self._set_demo(replace(self._demo, world_id=new_world_id()))
                     return started
             return self._refresh.start(
                 lambda: self._jobs.demo_advance(seed, hours), mode="demo", kind="demo_tick"

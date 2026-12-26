@@ -244,3 +244,26 @@ def test_slower_cadences_still_generate_one_hour_per_tick():
         ticker.fn()
         wait_idle(refresh)
     assert jobs.hours == [1, 1, 1]
+
+
+def test_demo_world_changes_at_every_reset_and_survives_restarts():
+    store = MemoryStore()
+    service, _, _, refresh = make_service(store)
+    assert service.world_id() is None  # no mode chosen: no forecast
+    service.set_mode("demo")
+    wait_idle(refresh)
+    first = service.world_id()
+    assert first and store.data["demo"]["world_id"] == first
+
+    again, *_ = make_service(store)
+    assert again.world_id() == first
+
+    service.reset_demo(seed=3)
+    wait_idle(refresh)
+    assert service.world_id() not in (None, first)
+
+
+def test_demo_created_before_world_ids_gets_one():
+    store = MemoryStore({"demo": {"cadence_s": 10, "seed": 1, "paused": False}})
+    make_service(store)
+    assert store.data["demo"]["world_id"]

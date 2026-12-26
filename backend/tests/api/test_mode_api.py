@@ -7,11 +7,13 @@ from contextlib import asynccontextmanager
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
 
 from app.api.deps import Services
 from app.api.websocket import ConnectionManager
 from app.main import create_app
-from tests.fakes import FakeJobs, make_service, wait_idle
+from app.services.forecast import ForecastService
+from tests.fakes import FakeJobs, make_service, make_settings, wait_idle
 
 
 @pytest.fixture
@@ -20,8 +22,17 @@ def client() -> Iterator[TestClient]:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         notifier = ConnectionManager()
         notifier.bind_loop(asyncio.get_running_loop())
-        modes, _, _, refresh = make_service(notifier=notifier)
-        app.state.services = Services(modes=modes, refresh=refresh, notifier=notifier)
+        modes, _, jobs, refresh = make_service(notifier=notifier)
+        forecast = ForecastService(
+            make_settings(ml_enabled=False),
+            notifier,
+            create_engine("postgresql+psycopg://"),  # never connected: the ML is disabled
+            data_clock=jobs.sim_now,
+            world=modes.world_id,
+        )
+        app.state.services = Services(
+            modes=modes, refresh=refresh, notifier=notifier, forecast=forecast
+        )
         yield
 
     with TestClient(create_app(lifespan)) as c:
@@ -132,3 +143,12 @@ def test_websocket_refresh_message_starts_a_tick(client):
         update = ws.receive_json()
         assert update["type"] == "data_updated"
         assert update["last_data_ts"] == FakeJobs.LAST.isoformat()
+
+
+def test_forecast_endpoints_need_the_ml(client):
+    for path in ("/api/forecast", "/api/models"):
+        response = client.get(path)
+        assert response.status_code == 409, path
+        assert "detail" in response.json()
+    naive = client.get("/api/forecast", params={"from": "2026-01-01T00:00:00"})
+    assert naive.status_code == 422  # dates without a time zone

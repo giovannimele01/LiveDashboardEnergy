@@ -14,6 +14,7 @@ from sqlalchemy import Engine
 from app.core.config import Settings
 from app.core.db import get_engine
 from app.core.modes import MODE_SCHEMA
+from app.db.models import LoadForecast, MlRun
 from app.db.repositories.drift_overrides import add_override, list_overrides
 from app.db.repositories.maintenance import truncate_demo_tables
 from app.ingestion.loader import PostgresLoader
@@ -145,9 +146,11 @@ class IngestionJobs:
         )
 
     def demo_reset(self, seed: int) -> JobResult:
-        """Delete all demo data, runs and manual events, then generate the history again."""
+        """Delete all demo data, runs, manual events and forecasts, then generate the history
+        again."""
+        ml_tables = (LoadForecast.__table__, MlRun.__table__)
         with self._engine("demo").begin() as conn:
-            truncate_demo_tables(conn, INGESTION_TABLES)
+            truncate_demo_tables(conn, (*INGESTION_TABLES, *ml_tables))  # type: ignore[arg-type]
         logger.info("Demo data deleted, regenerating with seed %s", seed)
         return self.demo_advance(seed)
 

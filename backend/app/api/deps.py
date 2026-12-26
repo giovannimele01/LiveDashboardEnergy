@@ -9,6 +9,7 @@ from sqlalchemy import Connection
 from app.api.websocket import ConnectionManager
 from app.core.db import get_engine
 from app.services.data_mode import DataModeService
+from app.services.forecast import ForecastService
 from app.services.refresh import RefreshService
 
 
@@ -19,6 +20,7 @@ class Services:
     modes: DataModeService
     refresh: RefreshService
     notifier: ConnectionManager
+    forecast: ForecastService
 
 
 def get_current_user() -> None:
