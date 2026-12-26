@@ -74,3 +74,17 @@ def test_job_exception_notifies_failure():
         "kind": "refresh",
         "error": "boom",
     }
+
+
+def test_listeners_run_after_every_job():
+    seen: list[tuple[object, object, str]] = []
+    service = RefreshService()
+    service.add_listener(lambda mode, kind, status: seen.append((mode, kind, status)))
+    service.add_listener(lambda *_: 1 / 0)  # a failing listener does not stop the others
+    service.add_listener(lambda mode, kind, status: seen.append(("second", kind, status)))
+    service.start(lambda: JobResult({"load": None}), mode="demo", kind="demo_tick")
+    for _ in range(300):
+        if len(seen) == 2:
+            break
+        threading.Event().wait(0.01)
+    assert seen == [("demo", "demo_tick", "success"), ("second", "demo_tick", "success")]

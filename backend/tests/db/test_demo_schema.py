@@ -5,16 +5,11 @@ Run with TEST_DATABASE_URL pointing to an empty, disposable database, e.g.
 """
 
 import os
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
-from alembic.config import Config
 from sqlalchemy import Engine, text
 
-from alembic import command
-from app.core import config as app_config
 from app.core import db as app_db
 from app.ml.data import read_inputs
 from app.services.data_mode import SqlSettingsStore
@@ -26,35 +21,6 @@ pytestmark = [
     pytest.mark.db,
     pytest.mark.skipif(not TEST_URL, reason="TEST_DATABASE_URL not set"),
 ]
-BACKEND = Path(__file__).resolve().parents[2]
-
-
-def _alembic(direction: str) -> None:
-    cfg = Config(str(BACKEND / "alembic.ini"))
-    cfg.set_main_option("script_location", str(BACKEND / "alembic"))
-    if direction == "up":
-        command.upgrade(cfg, "head")
-    else:
-        command.downgrade(cfg, "base")
-
-
-@pytest.fixture(scope="module")
-def migrated() -> Iterator[None]:
-    mp = pytest.MonkeyPatch()
-    mp.setenv("DATABASE_URL", TEST_URL or "")
-    app_config.get_settings.cache_clear()
-    app_db.get_engine.cache_clear()
-    _alembic("down")  # start from a clean database even after an aborted run
-    _alembic("up")
-    yield
-    app_db.get_engine.cache_clear()
-    app_config.get_settings.cache_clear()
-    mp.undo()
-
-
-@pytest.fixture
-def engine(migrated: None) -> Engine:
-    return app_db.get_engine("public")
 
 
 def _count(engine: Engine, sql: str, **params: object) -> int:
@@ -127,13 +93,24 @@ def test_demo_jobs_bootstrap_tick_and_reset_in_demo_schema_only(engine):
     listed = jobs.drift_events(5, now_hour, now_hour + timedelta(hours=3))
     assert any(e["source"] == "manual" for e in listed)
 
-    with engine.connect() as conn:
+    with engine.begin() as conn:
         before = conn.execute(text("SELECT sum(total_load_mw) FROM demo.load")).scalar_one()
+        conn.execute(
+            text("INSERT INTO demo.ml_runs (kind, started_at, status) VALUES ('x', now(), 'ok')")
+        )
+        conn.execute(
+            text(
+                "INSERT INTO demo.load_forecasts (issued_at, ts, model, kind, degraded) "
+                "VALUES (now(), now(), 'naive', 'live', false)"
+            )
+        )
     jobs.demo_reset(seed=6)
     with engine.connect() as conn:
         after = conn.execute(text("SELECT sum(total_load_mw) FROM demo.load")).scalar_one()
     assert _count(engine, "SELECT count(*) FROM demo.load") == hours * zones
     assert _count(engine, "SELECT count(*) FROM demo.demo_drift_overrides") == 0
+    assert _count(engine, "SELECT count(*) FROM demo.ml_runs") == 0  # forecasts of the old world
+    assert _count(engine, "SELECT count(*) FROM demo.load_forecasts") == 0
     assert before != after  # new seed, new data
 
 
