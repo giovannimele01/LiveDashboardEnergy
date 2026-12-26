@@ -5,7 +5,13 @@ import pytest
 
 from app.ml.features import build_features, decision_days
 from app.ml.model import DEFAULT_PARAMS, LoadForecaster, ModelConfig
-from app.ml.registry import InMemoryRegistry, MlflowRegistry, ModelRegistry, build_registry
+from app.ml.registry import (
+    InMemoryRegistry,
+    MlflowRegistry,
+    ModelRegistry,
+    build_registry,
+    registry_name,
+)
 from tests.ml.synthetic import synthetic_inputs
 
 ROWS = build_features(
@@ -84,5 +90,10 @@ def test_mlflow_registry(tmp_path, monkeypatch):
 
 
 def test_registry_without_tracking_uri_is_in_memory():
-    assert isinstance(build_registry(None, mode="demo"), InMemoryRegistry)
-    assert isinstance(build_registry("", mode="demo"), InMemoryRegistry)
+    assert isinstance(build_registry(None, "x"), InMemoryRegistry)
+    assert isinstance(build_registry("", "x"), InMemoryRegistry)
+
+
+def test_registry_names_separate_modes_and_worlds():
+    assert registry_name("real") == "load-forecast-real"
+    assert registry_name("demo", "ab12") == "load-forecast-demo-ab12"

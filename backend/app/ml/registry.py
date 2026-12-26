@@ -237,14 +237,17 @@ class MlflowRegistry:
         )
 
 
-def build_registry(tracking_uri: str | None, *, mode: str) -> ModelRegistry:
-    """MLflow if a tracking URI is configured, else in memory (lost at restart).
+def registry_name(mode: str, world_id: str | None = None) -> str:
+    """Name of the experiment and of the registered model.
 
-    One experiment and one registered model per data mode, so that demo models never become
-    champions of real data.
+    One per data mode, so that demo models never become champions of real data; in demo mode
+    one per "world" (spec 0002, §7.4), because a reset generates different data.
     """
+    return f"load-forecast-{mode}-{world_id}" if world_id else f"load-forecast-{mode}"
+
+
+def build_registry(tracking_uri: str | None, name: str) -> ModelRegistry:
+    """MLflow if a tracking URI is configured, else in memory (lost at restart)."""
     if not tracking_uri:
         return InMemoryRegistry()
-    return MlflowRegistry(
-        tracking_uri, experiment=f"load-forecast-{mode}", model_name=f"load-forecast-{mode}"
-    )
+    return MlflowRegistry(tracking_uri, experiment=name, model_name=name)

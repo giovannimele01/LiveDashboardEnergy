@@ -7,6 +7,7 @@ block day by day, with features imputed as in production. The same procedure val
 challenger, rebuilds the initial forecast history (backfill) and measures the model offline.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -41,6 +42,7 @@ class Fold:
 class BacktestResult:
     predictions: pd.DataFrame  # one row per target hour: features, y, naive, forecast
     folds: list[Fold]
+    last_model: LoadForecaster | None = None  # model of the last block (the most recent)
 
 
 def last_decision_day(inputs: ForecastInputs) -> date:
@@ -68,8 +70,15 @@ def training_rows(rows: pd.DataFrame, block_start: date, train_days: int) -> pd.
 
 
 def walk_forward(
-    inputs: ForecastInputs, config: BacktestConfig | None = None, last_day: date | None = None
+    inputs: ForecastInputs,
+    config: BacktestConfig | None = None,
+    last_day: date | None = None,
+    on_fold: Callable[[int, int], None] | None = None,
 ) -> BacktestResult:
+    """Predict the `config.weeks` weeks of decision days ending at `last_day`.
+
+    `on_fold(done, total)` is called after each block (progress of long runs).
+    """
     config = config or BacktestConfig()
     last_day = last_day or last_decision_day(inputs)
     first_test = last_day - timedelta(days=7 * config.weeks - 1)
@@ -82,7 +91,9 @@ def walk_forward(
     test_all = build_features(inputs, test_days, impute=True, rules=config.rules)
 
     predictions, folds = [], []
-    for start in range(0, len(test_days), config.refit_days):
+    model: LoadForecaster | None = None
+    starts = range(0, len(test_days), config.refit_days)
+    for start in starts:
         block = test_days[start : start + config.refit_days]
         train = training_rows(train_all, block[0], config.train_days)
         weights = zone_weights(
@@ -97,8 +108,10 @@ def walk_forward(
         ]
         predictions.append(rows.assign(forecast=model.predict(rows)))
         folds.append(Fold(block[0], block[-1], model.trained_on, model.n_rows))
+        if on_fold:
+            on_fold(len(folds), len(starts))
     result = pd.concat(predictions, ignore_index=True)
     # Production fallback: where the model cannot predict, the benchmark is published.
     result["fallback"] = np.isnan(result["forecast"].to_numpy(dtype=float))
     result["published"] = result["forecast"].fillna(result["naive"])
-    return BacktestResult(result, folds)
+    return BacktestResult(result, folds, model)
