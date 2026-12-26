@@ -24,11 +24,14 @@ services:
       DATABASE_URL: postgresql+psycopg://energy:energy@db:5432/energy
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MLFLOW_DISABLE_AGENT_HINT: "1"
+      # Fail fast when the tracking server is down: the forecast falls back to the benchmark.
+      MLFLOW_HTTP_REQUEST_MAX_RETRIES: "2"
+      MLFLOW_HTTP_REQUEST_TIMEOUT: "20"
     depends_on:
       db:
         condition: service_healthy
       mlflow:
-        condition: service_started
+        condition: service_healthy
     ports:
       - "8000:8000"
 
@@ -45,6 +48,11 @@ services:
       - "5000:5000"
     volumes:
       - mlartifacts:/mlartifacts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   frontend:
     build: ./frontend
