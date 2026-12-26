@@ -41,6 +41,15 @@ class Settings(BaseSettings):
     # Data quality incidents in the demo load feed (delays, gaps, outliers, stuck values).
     demo_data_incidents: bool = True
 
+    # Day-ahead load forecast (spec 0002). Demo mode only for now (no real weather source).
+    ml_enabled: bool = True
+    # MLflow tracking server (experiments and model registry). Without it the forecast is the
+    # benchmark (same hour last week), flagged as a fallback.
+    mlflow_tracking_uri: str | None = None
+    ml_decision_hour: int = 10  # local time (Europe/Rome) of the daily forecast of D+1
+    ml_train_window_days: int = 730  # sliding training window
+    ml_backfill_weeks: int = 8  # forecast history rebuilt after the first training
+
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:8080"]
     log_level: str = "INFO"
 
