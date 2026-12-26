@@ -75,6 +75,8 @@ def test_migrations_create_same_tables_in_both_schemas(engine):
         "weather_observation",
         "weather_forecast",
         "ingestion_runs",
+        "ml_runs",
+        "load_forecasts",
     }
     assert {t for s, t in rows if s == "demo"} == data_tables | {"demo_drift_overrides"}
     assert {t for s, t in rows if s == "public"} == data_tables | {"app_settings"}
