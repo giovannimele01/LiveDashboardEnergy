@@ -48,6 +48,7 @@ class FakeJobs:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, Any]] = []
+        self.hours: list[int] = []
         self.gate = threading.Event()
         self.gate.set()
 
@@ -59,8 +60,9 @@ class FakeJobs:
         self.calls.append(("real_refresh", None))
         return self._done()
 
-    def demo_advance(self, seed: int) -> JobResult:
+    def demo_advance(self, seed: int, hours: int = 1) -> JobResult:
         self.calls.append(("demo_advance", seed))
+        self.hours.append(hours)
         return self._done()
 
     def demo_reset(self, seed: int) -> JobResult:
@@ -104,13 +106,22 @@ def make_settings(with_terna: bool = False, **overrides: Any) -> Settings:
 
 
 def make_service(
-    store: MemoryStore | None = None, with_terna: bool = False, notifier: Any = None
+    store: MemoryStore | None = None,
+    with_terna: bool = False,
+    notifier: Any = None,
+    clock: Callable[[], float] | None = None,
 ) -> tuple[DataModeService, FakeTicker, FakeJobs, RefreshService]:
     notifier = notifier or RecordingNotifier()
     refresh = RefreshService(notifier)
     ticker, jobs = FakeTicker(), FakeJobs()
     service = DataModeService(
-        make_settings(with_terna), store or MemoryStore(), refresh, ticker, notifier, jobs
+        make_settings(with_terna),
+        store or MemoryStore(),
+        refresh,
+        ticker,
+        notifier,
+        jobs,
+        **({"clock": clock} if clock else {}),
     )
     service.load()
     return service, ticker, jobs, refresh

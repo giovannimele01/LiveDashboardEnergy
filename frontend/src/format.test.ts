@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDateTime, formatValue } from "./format";
+import { describeCadence, formatDateTime, formatValue } from "./format";
 
 describe("formatDateTime", () => {
   it("shows a dash when the timestamp is missing", () => {
@@ -33,5 +33,15 @@ describe("formatValue", () => {
 describe("formatValue for temperatures", () => {
   it("keeps one decimal", () => {
     expect(formatValue(23.456, "°C")).toBe("23,5");
+  });
+});
+
+describe("describeCadence", () => {
+  it("names the presentation speed", () => {
+    expect(describeCadence(1)).toContain("Presentazione");
+  });
+
+  it("describes the other cadences in simulated hours and days", () => {
+    expect(describeCadence(10)).toBe("1 ora simulata ogni 10 s · 1 giorno ogni 4 min");
   });
 });

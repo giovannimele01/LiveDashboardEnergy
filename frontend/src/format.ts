@@ -23,6 +23,7 @@ export function formatDuration(seconds: number): string {
 export function describeCadence(cadenceS: number): string {
   const dayS = cadenceS * 24;
   if (cadenceS === 3600) return "Tempo reale: 1 ora simulata ogni ora";
+  if (cadenceS === 1) return "Presentazione: 1 ora simulata al secondo · 1 giorno ogni 24 s";
   return `1 ora simulata ogni ${formatDuration(cadenceS)} · 1 giorno ogni ${formatDuration(dayS)}`;
 }
 

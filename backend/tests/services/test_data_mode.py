@@ -2,7 +2,7 @@ import pytest
 
 from app.ingestion.registry import DEMO_SIMULATOR_VERSION
 from app.services.data_mode import (
-    CADENCE_OPTIONS_S,
+    MIN_TICK_S,
     DemoNotActiveError,
     InvalidSettingError,
     JobRunningError,
@@ -101,7 +101,7 @@ def test_persisted_real_mode_falls_back_when_credentials_are_gone():
 
 def test_invalid_persisted_cadence_falls_back_to_default():
     service, _, _, _ = make_service(MemoryStore({"demo": {"cadence_s": 7, "seed": 3}}))
-    assert service.demo.cadence_s == CADENCE_OPTIONS_S[0]
+    assert service.demo.cadence_s == 10  # the default, not the fastest option
     assert service.demo.seed == 3
 
 
@@ -186,3 +186,61 @@ def test_sim_now_only_in_demo_mode():
     service.set_mode("demo")
     wait_idle(refresh)
     assert service.sim_now() is not None
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _fast_demo() -> tuple:
+    clock = FakeClock()
+    store = MemoryStore({"demo": {**CURRENT, "cadence_s": 1}, "data_mode": {"mode": "demo"}})
+    service, ticker, jobs, refresh = make_service(store, clock=clock)
+    return service, ticker, jobs, refresh, clock
+
+
+def test_presentation_speed_ticks_every_few_seconds_and_generates_the_hours_due():
+    service, ticker, jobs, refresh, clock = _fast_demo()
+    assert ticker.interval_s == MIN_TICK_S
+    assert service.describe()["demo"]["step_hours"] == MIN_TICK_S
+    ticker.fn()  # first tick after the schedule: one hour
+    wait_idle(refresh)
+    for elapsed in (3.0, 3.4, 2.7):  # jittery scheduler
+        clock.now += elapsed
+        ticker.fn()
+        wait_idle(refresh)
+    assert jobs.hours == [1, 3, 3, 3]  # 9.1 s -> 9 hours, the fractions are carried over
+
+
+def test_a_slow_tick_is_recovered_without_piling_up_a_backlog():
+    service, ticker, jobs, refresh, clock = _fast_demo()
+    ticker.fn()
+    wait_idle(refresh)
+    jobs.gate.clear()  # the next job hangs
+    clock.now += 3
+    ticker.fn()
+    for _ in range(5):  # skipped while the job runs, time keeps counting
+        clock.now += 3
+        ticker.fn()
+    jobs.gate.set()
+    wait_idle(refresh)
+    clock.now += 3
+    ticker.fn()
+    wait_idle(refresh)
+    assert jobs.hours == [1, 3, 2 * MIN_TICK_S]  # capped at two tick intervals
+
+
+def test_slower_cadences_still_generate_one_hour_per_tick():
+    store = MemoryStore({"demo": CURRENT, "data_mode": {"mode": "demo"}})
+    clock = FakeClock()
+    service, ticker, jobs, refresh = make_service(store, clock=clock)
+    assert ticker.interval_s == 10 and service.describe()["demo"]["step_hours"] == 1
+    for _ in range(3):
+        clock.now += 25  # even if the ticks are late
+        ticker.fn()
+        wait_idle(refresh)
+    assert jobs.hours == [1, 1, 1]

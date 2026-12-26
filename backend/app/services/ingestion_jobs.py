@@ -103,8 +103,9 @@ class IngestionJobs:
         present = [m for m in marks if m is not None]
         return max(present) + STEP if present else None
 
-    def demo_advance(self, seed: int) -> JobResult:
-        """Generate the next simulated hour, or the initial history if the demo is empty."""
+    def demo_advance(self, seed: int, hours: int = 1) -> JobResult:
+        """Generate the next `hours` simulated hours, or the initial history if the demo is
+        empty. The last 24 hours are extracted again, to collect late data."""
         engine = self._engine("demo")
         pipelines = build_pipelines(self._settings, "demo", seed, self._manual_events())
         marks = self._clock(engine)
@@ -112,7 +113,7 @@ class IngestionJobs:
         if len(present) < len(marks):
             return self._bootstrap(engine, pipelines, seed)
         # Datasets share one simulated clock; a lagging dataset catches up here.
-        end = max(present) + STEP
+        end = max(present) + max(1, hours) * STEP
         start = min(min(present) + STEP, end - REINGEST)
         return JobResult(_run_all(engine, pipelines, start, end), end)
 

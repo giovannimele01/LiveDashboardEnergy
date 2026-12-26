@@ -35,11 +35,14 @@ I due schemi hanno le stesse tabelle: i dati demo non si mescolano mai con quell
 Al primo avvio vengono generati **3 anni di storico orario** (`DEMO_HISTORY_DAYS=1095`), a blocchi di 30 giorni,
 con una barra di avanzamento in dashboard: circa **2 minuti** in Docker su Windows. Poi ogni tick aggiunge
 **un'ora simulata** e la dashboard si aggiorna da sola via WebSocket. La **cadenza** è il tempo reale tra due ore
-simulate:
+simulate. Alla cadenza di 1 s il tick parte ogni 3 secondi e genera le 3 ore maturate (stesso costo di un tick
+normale; un tick in ritardo viene recuperato senza accumulare arretrato), e la dashboard si ricarica al massimo
+ogni 3 secondi:
 
 | Cadenza | 1 giorno simulato dura | Uso |
 |---|---|---|
-| 10 s | 4 minuti | presentazioni |
+| 1 s | 24 secondi | presentazioni veloci |
+| 10 s | 4 minuti | presentazioni (default) |
 | 1 min | 24 minuti | demo lunghe |
 | 1 ora | 1 giorno (tempo reale) | esecuzione continua |
 | 1 giorno | 24 giorni | test di lunga durata |
