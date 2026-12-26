@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Stato | Approvata; **fase A implementata** (esiti nel §15) |
+| Stato | **Implementata** (fasi A–F, v0.4.0); esiti nei §15–17. Guida operativa: [docs/ml.md](../ml.md) |
 | Data | 2026-12-26 |
 | Ambito | previsione del carico Italia, ciclo di vita del modello, monitoraggio, velocità della demo |
 | Fuori ambito | dati Terna reali per il ML, sorgente meteo reale, intervallo di previsione P10–P90 (fase successiva) |
@@ -335,6 +335,11 @@ container e aggiungere la notifica via Postgres `LISTEN/NOTIFY`.
 
 ### 9.2 Organizzazione del codice
 
+> Struttura prevista in fase di progetto. Quella effettiva differisce nei nomi (il monitoraggio è un solo
+> modulo `app/ml/monitoring.py`, i servizi sono `forecast.py`, `monitoring.py` e `retraining.py`, la
+> verifica con la verità a terra è `app/ml/detection.py`): la mappa aggiornata è nella
+> [guida](../ml.md#code-map).
+
 Quasi tutto il codice ML sta in `app/ml/`:
 
 ```
@@ -529,3 +534,21 @@ e valgono come falsi allarmi).
   livello a 7 giorni assorbe in una settimana. Coerente con la spec: gli allarmi KS sono informativi.
 - **Prova sulla demo:** il concept drift del 30 gennaio (livello del carico −10%) è stato segnalato da
   Page-Hinkley il 31 gennaio, e dal KS sul carico relativo di D−1 alla prima previsione live controllata.
+
+## 17. Esiti delle fasi C–E
+
+Prova end-to-end con Docker sulla demo (seed 42, velocità fino a 1 ora simulata al secondo):
+
+- **Primo addestramento e backfill:** circa un minuto. La v1 ha MAPE 4,60% sulle 8 settimane di backfill.
+- **Riaddestramenti settimanali:** 23–24 s ciascuno, in un thread separato; le previsioni giornaliere sono
+  continuate senza buchi. Entrambi i challenger sono stati promossi: v2 (MAPE 6,40% → 6,17% sui giorni
+  confrontati) e v3 (6,33% → 6,07%).
+- **Rollback:** la promozione manuale di una versione inesistente risponde 404; quella valida sposta
+  l'alias `champion` e sospende le promozioni automatiche (verificato nei test di servizio).
+- **Monitoraggio contro la verità a terra** (90 giorni): concept drift rilevati 2 su 2 (Page-Hinkley il
+  giorno dopo il drift del 30 gennaio, skill a 28 giorni 10 giorni dopo quello del 12 dicembre), nessun
+  falso allarme. I drift di temperatura e di previsione meteo risultano non rilevati perché iniziati
+  durante il backfill, quando i controlli KS non girano.
+- **Pagina "Previsione":** verificata con screenshot, con e senza confronto con i drift veri
+  ([guida](../ml.md#4-reading-the-previsione-page)). I drift veri sono mostrati come linee di inizio: come
+  fasce coprivano quasi tutto il grafico.
