@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import Engine, text
 
 from app.core import db as app_db
-from app.db.models import LoadForecast, MlRun
+from app.db.models import ML_TABLES
 from app.db.repositories.maintenance import truncate_demo_tables
 from app.ingestion.registry import INGESTION_TABLES
 from app.ml.features import decision_time
@@ -25,7 +25,7 @@ pytestmark = [
 ]
 
 NOW = datetime(2026, 4, 20, 12, tzinfo=UTC)  # 14:00 in Rome: the decision of Apr 20 is due
-TABLES = (*INGESTION_TABLES, LoadForecast.__table__, MlRun.__table__)
+TABLES = (*INGESTION_TABLES, *ML_TABLES)
 
 
 def _empty(engine: Engine) -> None:
@@ -110,7 +110,7 @@ def _runs(engine: Engine) -> list[dict[str, object]]:
 @pytest.fixture
 def clean(demo: Engine) -> Engine:
     with demo.begin() as conn:
-        truncate_demo_tables(conn, (LoadForecast.__table__, MlRun.__table__))  # type: ignore[arg-type]
+        truncate_demo_tables(conn, ML_TABLES)  # type: ignore[arg-type]
     return demo
 
 
@@ -135,7 +135,7 @@ def test_first_training_backfills_promotes_and_forecasts(clean):
 
     types = [e["type"] for e in notifier.events]
     assert "ml_progress" in types
-    assert types[-2:] == ["model_promoted", "forecast_issued"]
+    assert types.index("model_promoted") < types.index("forecast_issued")
 
     # Same data clock: nothing more to do. Next day after 10:00: one more forecast.
     service.trigger()
@@ -203,3 +203,62 @@ def test_not_available_outside_demo(clean):
         service.models()
     disabled = _service(clean, Clock(NOW), RecordingNotifier(), ml_enabled=False)
     assert disabled.trigger() is False
+
+
+def _checks(engine: Engine) -> list[dict[str, object]]:
+    sql = "SELECT day, name, family, value, alert, raised FROM ml_checks ORDER BY day, name"
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(text(sql)).mappings()]
+
+
+def test_monitoring_evaluates_complete_days_and_checks_the_inputs(clean):
+    clock, notifier = Clock(NOW), RecordingNotifier()
+    service = _service(clean, clock, notifier)
+    service.trigger()
+
+    # Evaluated: the backfill days whose actual load is complete 24 h after their end.
+    scores = service.scores(None, None)
+    days = [s["target_day"] for s in scores]
+    assert days[0] == date(2026, 4, 7) and days[-1] == date(2026, 4, 18)
+    assert all(s["hours"] == 24 and s["mape"] > 0 for s in scores)
+    assert scores[-1]["days_7d"] == 7 and scores[-1]["skill_7d"] is not None
+
+    checks = _checks(clean)
+    names = {c["name"] for c in checks}
+    assert names == {
+        "skill_28d",
+        "page_hinkley",
+        "input_quality",
+        "ks_temp_fc",
+        "ks_load_rel_d1",
+        "ks_temp_err",
+    }
+    skill = [c for c in checks if c["name"] == "skill_28d"]
+    assert len(skill) == 12 and skill[-1]["value"] is None  # fewer than 14 evaluated days
+    ks = [c for c in checks if c["name"].startswith("ks_")]
+    assert {c["day"] for c in ks} == {date(2026, 4, 20)}  # at the live forecast
+    assert all(0 <= c["value"] <= 1 for c in ks)
+    quality = [c for c in checks if c["name"] == "input_quality"]
+    assert quality[0]["alert"] is False
+
+    # One more day: one more evaluated day, checks not duplicated.
+    clock.now += timedelta(days=1)
+    service.trigger()
+    assert service.scores(None, None)[-1]["target_day"] == date(2026, 4, 19)
+    assert len(service.checks(None, None, "ks_temp_fc")) == 2
+    with pytest.raises(ValueError):
+        service.checks(None, None, "unknown")
+
+
+def test_an_ongoing_alarm_is_raised_once(clean):
+    notifier = RecordingNotifier()
+    service = _service(clean, Clock(NOW), notifier)
+    monitor = service.monitor
+    for day in (1, 2, 3, 12):
+        monitor.input_quality(date(2026, 4, day), fallback_hours=24, degraded=False, notes=[])
+    monitor.input_quality(date(2026, 4, 13), fallback_hours=0, degraded=False, notes=[])
+    raised = [c["day"] for c in _checks(clean) if c["raised"]]
+    assert raised == [date(2026, 4, 1), date(2026, 4, 12)]  # quiet period of 7 days
+    alerts = [e for e in notifier.events if e["type"] == "ml_alert"]
+    assert [a["day"] for a in alerts] == ["2026-04-01", "2026-04-12"]
+    assert [a["day"] for a in service.alerts()] == [date(2026, 4, 12), date(2026, 4, 1)]

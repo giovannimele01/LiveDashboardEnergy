@@ -146,7 +146,8 @@ def test_websocket_refresh_message_starts_a_tick(client):
 
 
 def test_forecast_endpoints_need_the_ml(client):
-    for path in ("/api/forecast", "/api/models"):
+    paths = ("/api/forecast", "/api/models", "/api/forecast/scores")
+    for path in (*paths, "/api/monitoring/checks", "/api/monitoring/alerts"):
         response = client.get(path)
         assert response.status_code == 409, path
         assert "detail" in response.json()

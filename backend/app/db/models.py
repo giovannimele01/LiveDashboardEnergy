@@ -4,10 +4,20 @@ Data tables have no explicit schema: they exist once per data mode (`public` for
 data, `demo` for synthetic data) and are resolved through the connection search_path.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Float, Index, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -145,3 +155,53 @@ class LoadForecast(Base):
     kind: Mapped[str] = mapped_column(String(16))
     degraded: Mapped[bool] = mapped_column(Boolean, default=False)
     quality_notes: Mapped[str | None] = mapped_column(Text)
+
+
+class MlDailyScore(Base):
+    """Evaluation of the published forecast of one target day (spec 0002, §8.1)."""
+
+    __tablename__ = "ml_daily_scores"
+
+    target_day: Mapped[date] = mapped_column(Date, primary_key=True)  # local date
+    model: Mapped[str] = mapped_column(String(32))  # most frequent model of the day
+    hours: Mapped[int] = mapped_column(Integer)
+    mape: Mapped[float] = mapped_column(Float)  # %
+    naive_mape: Mapped[float] = mapped_column(Float)  # %
+    mae_mw: Mapped[float] = mapped_column(Float)
+    peak_error: Mapped[float] = mapped_column(Float)  # %
+    skill: Mapped[float | None] = mapped_column(Float)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MlCheck(Base):
+    """Result of a monitoring check (spec 0002, §8): one row per check and day.
+
+    `alert`: the value is beyond the threshold. `raised`: a new alarm (the condition was not
+    already present in the previous quiet period); these are the alarms shown and notified.
+    """
+
+    __tablename__ = "ml_checks"
+    __table_args__ = (
+        UniqueConstraint("day", "name", name="uq_ml_checks_day_name"),
+        Index("ix_ml_checks_name_day", "name", "day"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    day: Mapped[date] = mapped_column(Date)  # evaluated target day, or decision day
+    name: Mapped[str] = mapped_column(String(32))
+    family: Mapped[str] = mapped_column(String(16))
+    value: Mapped[float | None] = mapped_column(Float)
+    threshold: Mapped[float | None] = mapped_column(Float)
+    alert: Mapped[bool] = mapped_column(Boolean)
+    raised: Mapped[bool] = mapped_column(Boolean)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+# Tables of the forecast: emptied with the demo data, which they describe.
+ML_TABLES = (
+    MlRun.__table__,
+    LoadForecast.__table__,
+    MlDailyScore.__table__,
+    MlCheck.__table__,
+)

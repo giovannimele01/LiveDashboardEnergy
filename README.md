@@ -29,6 +29,9 @@ ultime 8 settimane (un modello per settimana, ciascuno con i soli dati precedent
 Da lì, ogni giorno simulato alle 10:00 pubblica la previsione oraria del giorno dopo, insieme al
 riferimento "stessa ora della settimana precedente". Senza modello pubblica il riferimento, marcato
 come ripiego. Esperimenti e modelli si vedono in MLflow come `load-forecast-demo-<world_id>`.
+Ogni giorno valutato (24 ore dopo la sua fine) passa dai controlli del monitoraggio: skill a 28 giorni,
+Page-Hinkley sull'errore giornaliero, KS sugli input e qualità dei dati. Le soglie sono tarate con
+`python scripts/monitoring_report.py` (spec 0002, §16).
 
 Al primo avvio la dashboard chiede **da dove arrivano i dati**:
 
@@ -111,7 +114,10 @@ In `.env` imposta `TERNA_CLIENT_ID` e `TERNA_CLIENT_SECRET`, poi `docker compose
 | GET | `/api/status` | modalità, ora simulata (`sim_now`), stato del job, ultimo dato e ultimo run per dataset |
 | GET | `/api/forecast?from=&to=` | previsione del carico (solo demo): per ora effettivo, previsione pubblicata, settimana precedente, tipo (`live`, `backfill`, `fallback`), flag degradata. Senza date: ultime 2 settimane fino a D+1 |
 | GET | `/api/models` | modelli del mondo demo corrente: versioni con metriche, champion, ultimi job ML |
-| WS | `/api/ws` | eventi `refresh_started`, `bootstrap_progress`, `data_updated`, `refresh_failed`, `config_changed`, `drift_triggered`, `ml_progress`, `model_promoted`, `forecast_issued`; accetta `{"type": "refresh"}` |
+| GET | `/api/forecast/scores?from=&to=` | giorni valutati: errore del modello e della settimana precedente, skill, valori mobili a 7 e 28 giorni |
+| GET | `/api/monitoring/checks?name=&from=&to=` | controlli del monitoraggio (skill, Page-Hinkley, KS, qualità degli input) con soglie |
+| GET | `/api/monitoring/alerts?limit=` | allarmi del monitoraggio, dal più recente |
+| WS | `/api/ws` | eventi `refresh_started`, `bootstrap_progress`, `data_updated`, `refresh_failed`, `config_changed`, `drift_triggered`, `ml_progress`, `model_promoted`, `forecast_issued`, `ml_alert`; accetta `{"type": "refresh"}` |
 
 ## Sviluppo
 
@@ -135,6 +141,8 @@ cd backend && pip install -e ".[report]" && python scripts/simulator_report.py -
 docker compose exec backend python -m app.ml.cli backtest --weeks 8
 # report offline su più seed: regole di qualità contro gli incidenti veri, skill del modello
 cd backend && python scripts/forecast_report.py --seeds 42 7 123 --out ../../forecast-report
+# taratura del monitoraggio: controlli giorno per giorno contro i drift veri del simulatore
+cd backend && python scripts/monitoring_report.py --seeds 42 7 123 --cache ../../monitoring-cache
 
 # frontend con hot reload (backend in docker su :8000)
 cd frontend && npm install && npm run dev   # http://localhost:5173
