@@ -25,15 +25,16 @@ def get_forecast(
     services: ServicesDep,
     start: Annotated[datetime | None, Query(alias="from")] = None,
     end: Annotated[datetime | None, Query(alias="to")] = None,
+    days: Annotated[int | None, Query(ge=1, le=93)] = None,
 ) -> object:
     """For every hour: actual load, published forecast, benchmark (same hour last week).
 
-    Without `from`/`to`: the last two weeks up to the latest forecast day.
+    Without `from`/`to`: up to the latest forecast day, `days` back (default two weeks).
     """
     if (start and start.tzinfo is None) or (end and end.tzinfo is None):
         raise HTTPException(422, "Date con fuso orario (UTC)")
     try:
-        return services.forecast.series(start, end)
+        return services.forecast.series(start, end, days)
     except MlNotAvailableError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     except ValueError as exc:
