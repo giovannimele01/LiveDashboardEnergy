@@ -222,8 +222,9 @@ mentre in MLflow i vecchi mondi restano consultabili come storia.
 
 ## 8. Monitoraggio
 
-Tre livelli. Gli allarmi sono salvati in `ml_alerts`, mostrati nella pagina "Previsione" e notificati via
-WebSocket; un allarme dello stesso tipo non si ripete entro un periodo di quiete configurabile.
+Tre livelli. Ogni controllo è salvato in `ml_checks` con valore e soglia; un **allarme** scatta quando la
+condizione comincia (non era presente nei 7 giorni precedenti): una condizione che dura dà un solo
+allarme. Gli allarmi sono mostrati nella pagina "Previsione" e notificati via WebSocket (`ml_alert`).
 
 ### 8.1 Prestazioni
 
@@ -242,13 +243,15 @@ degradata o di ripiego.
 - **Feature controllate:** temperatura prevista pesata, carico relativo di D−1, errore delle previsioni
   meteo (previsto meno osservato, disponibile quando arrivano le osservazioni).
 - **Stagionalità tolta prima del test:** si confronta l'**anomalia**, cioè il valore meno la media della
-  stessa settimana dell'anno nella finestra di training. Un luglio normale non dà allarme, un'ondata di
-  caldo sì.
+  stessa ora del giorno e dello stesso periodo dell'anno (la settimana con le due vicine per lato) nella
+  finestra di training. Un luglio normale o un pomeriggio normale non danno allarme, un'ondata di caldo sì.
+  Con la sola settimana le medie si basano su 14 valori e le anomalie del riferimento risultano più
+  strette di quelle nuove: la statistica cresce senza drift.
 - **Finestre:** ultimi 7 giorni contro la distribuzione delle anomalie nella finestra di training del
   champion.
 - **Soglia sulla statistica D** (distanza massima tra le due distribuzioni), non sul p-value, che con
-  migliaia di punti segnala anche differenze irrilevanti. Soglie per feature, tarate in fase A sui periodi
-  senza drift veri.
+  migliaia di punti segnala anche differenze irrilevanti. Soglie per feature al 99° percentile dei giorni
+  senza drift veri (§16). Calcolata con numpy: non serve scipy.
 - Gli allarmi di data drift sono **informativi**: non fanno partire un retraining.
 
 ### 8.4 Concept drift
@@ -257,7 +260,8 @@ Si vede solo dagli errori, quando arrivano i valori effettivi:
 
 - **skill mobile a 28 giorni** (§8.1);
 - test sequenziale **Page-Hinkley** sull'errore percentuale giornaliero del modello, che segnala presto
-  uno spostamento persistente dell'errore. Parametri (tolleranza e soglia) configurabili, tarati in fase A.
+  uno spostamento persistente dell'errore. Dopo un allarme il test riparte, con il nuovo livello di errore
+  come riferimento. Parametri (tolleranza e soglia) configurabili, tarati in fase D (§16).
 
 Un allarme di concept drift o di prestazioni fa partire un **retraining** (§7.2).
 
@@ -285,7 +289,7 @@ Il codice ML non usa mai questa verità a terra per decidere: il confronto vive 
 | Orchestrazione | **APScheduler** già presente più l'orologio dei dati; job tracciati in `ml_runs` |
 | Feature | SQL esplicito nei repository + trasformazioni pandas in `app/ml/features.py` |
 | Previsioni in produzione | **batch**: tabella `load_forecasts`, letta dall'API |
-| Monitoraggio | **nostro**: KS con `scipy.stats`, Page-Hinkley scritto da noi, tabelle Postgres, pagina della dashboard, WebSocket |
+| Monitoraggio | **nostro**: statistica KS e Page-Hinkley scritti da noi con numpy, tabelle Postgres, pagina della dashboard, WebSocket |
 | Validazione dati | lo schema di validazione già presente, esteso ai controlli del §5 |
 
 Scartati per ora: Airflow, Prefect, Dagster (infrastruttura sproporzionata), Feast, model server
@@ -335,9 +339,8 @@ simulati. L'API legge le previsioni dal DB e non carica modelli.
 |---|---|
 | `ml_runs` | id, tipo (training, previsione, valutazione, controllo drift, promozione, rollback), inizio, fine, esito, errore, versione del modello, parametri e metriche principali |
 | `load_forecasts` | chiave (`issued_at`, `ts`, `model`); `model` è una versione del modello oppure `naive`; previsione in MW, tipo (`live`, `backfill`, `fallback`), flag degradata e note di qualità |
-| `forecast_scores` | per giorno previsto e modello: MAPE, MAE, errore sul picco, ore valutate |
-| `monitoring_checks` | controlli di drift: data, feature o metrica, finestra, statistica, soglia, esito |
-| `ml_alerts` | id, tipo (prestazioni, qualità, data drift, concept drift), aperto il, dettagli, riferimento al retraining avviato |
+| `ml_daily_scores` (0005) | per giorno previsto: modello, ore valutate, MAPE del modello e del benchmark, MAE, errore sul picco, skill |
+| `ml_checks` (0005) | per giorno e controllo: famiglia, valore, soglia, condizione presente (`alert`), nuovo allarme (`raised`), dettagli. Gli allarmi sono le righe con `raised` |
 
 Le tabelle si creano in ogni schema, come le altre, anche se per ora sono usate solo in `demo`. Il reset
 della demo le svuota.
@@ -382,7 +385,7 @@ Per le presentazioni si aggiunge l'opzione **"1 s (presentazione)"** alle cadenz
 
 - **Docker Compose:** nuovo servizio `mlflow` (immagine con versione fissata, interfaccia su
   `localhost:5000`); variabile `MLFLOW_TRACKING_URI` per il backend.
-- **Dipendenze del backend:** `xgboost-cpu` (fase A), `scipy`, `mlflow-skinny` (fasi C e D).
+- **Dipendenze del backend:** `xgboost-cpu` (fase A), `mlflow-skinny` (fase C).
 - **API:**
 
   | Metodo | Path | Contenuto |
@@ -412,7 +415,8 @@ Una milestone GitHub ("ML in produzione"), con branch e PR separati:
 | A | `feature/ml-offline-backtest` | `features`, `quality`, `dataset`, `model`, `benchmark`, `backtest`, CLI e report. Nessuna infrastruttura: verifica il criterio di successo e tara soglie e iperparametri |
 | B | `feature/demo-speed` | velocità 1 h/s (§11), indipendente dalle altre |
 | C | `feature/ml-training-registry` | container MLflow, migrazione 0004, `ModelRegistry`, job di previsione, backfill nel bootstrap, `world_id`, API delle previsioni |
-| D | `feature/ml-monitoring` | valutazione giornaliera, KS, Page-Hinkley, allarmi, retraining e promozione, rollback, verifica con la verità a terra |
+| D1 | `feature/ml-monitoring` | valutazione giornaliera, metriche mobili, KS, Page-Hinkley, allarmi, taratura delle soglie |
+| D2 | `feature/ml-retraining` | retraining e promozione, rollback, verifica con la verità a terra |
 | E | `feature/frontend-forecast-page` | pagina "Previsione" |
 | F | `docs/ml-readme` | README (architettura ML, come leggere MLflow e il monitoraggio) |
 
@@ -465,3 +469,33 @@ non migliorano: restano fuori.
   invisibili sul totale, ma pesano anche poco. Soglia al 6% scartata: instabile tra i seed.
 - **Tempi:** un backtest di 48 settimane richiede 1–2 minuti; un addestramento pochi secondi, compatibile
   con il retraining della demo veloce.
+
+## 16. Taratura del monitoraggio (fase D1)
+
+Rigioco delle ultime 48 settimane con riaddestramento settimanale, controlli calcolati giorno per giorno e
+confrontati con i drift veri del simulatore (`scripts/monitoring_report.py`, seed 42, 7 e 123: 1008 giorni
+simulati). Un drift conta come rilevato se un allarme arriva entro 14 giorni dall'inizio; un allarme è
+"falso" se non c'è un drift di carico in corso o iniziato da poco (i drift di offerta non toccano il carico
+e valgono come falsi allarmi).
+
+| Controllo | Soglia | Drift attesi rilevati | Ritardo mediano | Altri drift | Falsi allarmi |
+|---|---|---|---|---|---|
+| Page-Hinkley sul MAPE giornaliero | tolleranza 0,5 punti, soglia 9 | concept 7/12 | 3 giorni | 7 | 5 |
+| Skill a 28 giorni | < 30% | concept 5/12 | 4 giorni | 5 | 4 |
+| KS temperatura prevista | D > 0,70 | covariate 4/11 | 6 giorni | 4 | 4 |
+| KS errore delle previsioni meteo | D > 0,50 | forecast 2/6 | 8 giorni | 1 | 1 |
+| KS carico relativo di D−1 | D > 0,50 | concept 0/12 | – | 2 | 2 |
+
+- **Page-Hinkley** è il controllo più utile: segnala metà dei concept drift in pochi giorni, con meno di
+  due falsi allarmi l'anno. Tolleranze o soglie più basse rilevano 9 drift su 12 ma raddoppiano i falsi
+  allarmi.
+- **Skill a 28 giorni:** la soglia del 30% resta. Nei periodi normali la skill mobile si muove tra il 26% e
+  il 37% (mediana per seed): la media annua del 37–40% è alzata dai periodi dopo un drift, in cui la
+  settimana precedente sbaglia molto. Contare ogni giorno sotto soglia come un allarme darebbe 25 falsi
+  allarmi: per questo un allarme scatta solo quando la condizione comincia.
+- **KS:** il segnale è debole per natura. Nel simulatore la temperatura media di un giorno si discosta
+  dalla norma stagionale di circa 3 °C: solo le ondate di caldo forti (+6–8 °C) si distinguono da una
+  settimana calda qualunque. Il carico relativo di D−1 non vede i concept drift sul livello, che il
+  livello a 7 giorni assorbe in una settimana. Coerente con la spec: gli allarmi KS sono informativi.
+- **Prova sulla demo:** il concept drift del 30 gennaio (livello del carico −10%) è stato segnalato da
+  Page-Hinkley il 31 gennaio, e dal KS sul carico relativo di D−1 alla prima previsione live controllata.
