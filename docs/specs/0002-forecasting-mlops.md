@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Stato | **Proposta**, da approvare |
+| Stato | Approvata; **fase A implementata** (esiti nel §15) |
 | Data | 2026-12-26 |
 | Ambito | previsione del carico Italia, ciclo di vita del modello, monitoraggio, velocità della demo |
 | Fuori ambito | dati Terna reali per il ML, sorgente meteo reale, intervallo di previsione P10–P90 (fase successiva) |
@@ -56,12 +56,14 @@ Sui 3 anni simulati il suo MAPE è **5,6–6,0%** (seed 42, 7, 123).
 
 **Criterio di successo** (sul backtest e poi in esercizio):
 
-| Livello | Skill | MAPE indicativo |
-|---|---|---|
-| accettabile | ≥ 30% | ≤ ~4% |
-| obiettivo | ~45% | ≤ ~3,3% |
+| Livello | Skill | MAPE indicativo | Ruolo |
+|---|---|---|---|
+| accettabile | ≥ 30% | ≤ ~4% | soglia minima; in esercizio, sotto il 30% a 28 giorni scatta l'allarme di prestazioni e il retraining (§8.1) |
+| obiettivo | ~40% | ≤ ~3,6% | traguardo per leggere e comunicare i risultati (report, dashboard); non fa scattare nulla |
 
 Il limite inferiore pratico è l'errore delle previsioni meteo, che nessun modello può eliminare.
+L'obiettivo era al 45%, stimato prima dei dati; la fase A ha misurato il limite di questo mondo simulato
+(~42%) e l'ha riportato al 40% (§15).
 
 **Confronto interno:** ogni nuovo modello (challenger) si confronta con il modello in uso (champion), §7.
 
@@ -99,6 +101,8 @@ torna in MW moltiplicando per il livello.
 Motivo: gli alberi non estrapolano. Se dopo un drift il livello del carico cambia in modo permanente, il
 target relativo lo assorbe subito, senza aspettare un retraining. Nel backtest (§10) si confronta con il
 target in MW e si tiene la versione migliore. Il livello di D−1 da solo è l'alternativa da provare.
+Esito della fase A (§15): i due livelli si equivalgono e battono il target in MW; resta il livello a 7
+giorni, più stabile quando D−1 è festivo.
 
 ### 4.3 Un solo codice per training e produzione
 
@@ -112,12 +116,15 @@ giorno. Questo elimina la causa più comune di training-serving skew (feature ca
 
 Prima di prevedere si controllano gli input di carico (D−1, D−6, D−7…D−1) con regole generiche:
 
-| Controllo | Regola (soglie da tarare in fase A, §13) |
+| Controllo | Regola (tarata in fase A, §15) |
 |---|---|
 | ora mancante | nessun valore per l'ora |
-| valore nullo | carico = 0 |
-| valore bloccato | ≥ 3 ore consecutive con lo stesso valore esatto |
-| valore anomalo | scarto > ~35% dalla stessa ora della settimana prima, se nessuno dei due giorni è festivo o ponte |
+| valore nullo | carico ≤ 0 |
+| valore bloccato | stesso valore esatto dell'ora precedente (la prima ora della serie è il valore vero) |
+| valore anomalo | picco isolato: scarto > 8% dalla media dell'ora precedente e successiva, e maggiore di quello delle ore vicine |
+
+Le regole guardano al massimo un'ora avanti: per le ore di D−1 l'ora successiva (al più le 00:00 di D) è
+già pubblicata alle 10:00, quindi la verifica non usa informazioni ignote al momento della decisione.
 
 - Le ore mancanti o scartate vengono **stimate**: stessa ora della settimana precedente, riscalata con il
   rapporto tra le medie delle ore valide dei due giorni.
@@ -261,7 +268,7 @@ Il codice ML non usa mai questa verità a terra per decidere: il confronto vive 
 
 | Componente | Scelta |
 |---|---|
-| Modello | **XGBoost**, con scikit-learn, pandas e numpy |
+| Modello | **XGBoost** (build solo CPU, API nativa: scikit-learn non serve), pandas e numpy |
 | Tracciamento esperimenti e registro modelli | **MLflow**: container dedicato, metadati in un database `mlflow` sullo stesso Postgres (creato all'avvio se manca), file dei modelli serviti dal server MLflow (`--serve-artifacts`) su un volume Docker. Champion e challenger sono *alias* del modello registrato |
 | Client MLflow nel backend | `mlflow-skinny`, dietro un'interfaccia `ModelRegistry` nostra, così i test usano un registro finto o locale |
 | Orchestrazione | **APScheduler** già presente più l'orologio dei dati; job tracciati in `ml_runs` |
@@ -287,11 +294,12 @@ Quasi tutto il codice ML sta in `app/ml/`:
 
 ```
 app/ml/
-├── features.py       # feature point-in-time da un momento di decisione (§4)
+├── data.py           # input della previsione (dal DB o da frame con la stessa forma)
+├── profiles.py       # profili giornalieri: lag alla stessa ora locale
+├── features.py       # feature point-in-time e benchmark "settimana precedente" (§4)
 ├── quality.py        # controlli e stima delle ore mancanti (§5)
-├── dataset.py        # dataset di training: un momento di decisione per giorno storico
 ├── model.py          # XGBoost + target relativo + metadati del modello
-├── benchmark.py      # settimana precedente
+├── metrics.py        # MAPE, MAE, picco, giorno peggiore, skill
 ├── backtest.py       # walk-forward con riaddestramento settimanale (§7.2, §7.3)
 ├── registry.py       # interfaccia ModelRegistry + implementazione MLflow
 ├── monitoring/       # performance.py, ks.py, page_hinkley.py
@@ -363,7 +371,7 @@ Per le presentazioni si aggiunge l'opzione **"1 s (presentazione)"** alle cadenz
 
 - **Docker Compose:** nuovo servizio `mlflow` (immagine con versione fissata, interfaccia su
   `localhost:5000`); variabile `MLFLOW_TRACKING_URI` per il backend.
-- **Dipendenze del backend:** `xgboost`, `scikit-learn`, `scipy`, `mlflow-skinny`.
+- **Dipendenze del backend:** `xgboost-cpu` (fase A), `scipy`, `mlflow-skinny` (fasi C e D).
 - **API:**
 
   | Metodo | Path | Contenuto |
@@ -402,7 +410,7 @@ Una milestone GitHub ("ML in produzione"), con branch e PR separati:
 | # | Domanda | Decisione |
 |---|---|---|
 | 1 | Output | previsione puntuale; P10–P90 in seguito |
-| 2 | Metriche e successo | MAPE principale; skill ≥ 30% accettabile, ~45% obiettivo |
+| 2 | Metriche e successo | MAPE principale; skill ≥ 30% accettabile, ~40% obiettivo (rivisto dopo la fase A) |
 | 3 | Benchmark | solo la settimana precedente; `forecast_load_mw` ignorata |
 | 4 | Dati mancanti alla previsione | stima dalla settimana precedente, previsione degradata; ripiego sulla settimana precedente |
 | 5 | Storico sporco | esclusione con regole generiche; incidenti veri solo per la verifica |
@@ -416,3 +424,33 @@ Una milestone GitHub ("ML in produzione"), con branch e PR separati:
 | 13 | Stack | MLflow, APScheduler, monitoraggio nostro; niente Evidently |
 | 14 | Dove gira | nello stesso processo del backend, codice in `app/ml/` |
 | 15 | Velocità demo | opzione 1 h/s per le presentazioni |
+
+## 15. Esiti della fase A
+
+Backtest walk-forward sulle ultime 48 settimane, riaddestramento settimanale su 2 anni, dati simulati con
+incidenti (`scripts/forecast_report.py`, 3 seed):
+
+| Seed | Modello (MAPE) | Settimana precedente | Skill | Errore sul picco | Mese peggiore |
+|---|---|---|---|---|---|
+| 42 | 3,66% | 5,97% | 39% | 3,7% | agosto (6,5%) |
+| 7 | 3,33% | 5,26% | 37% | 3,6% | agosto (4,8%) |
+| 123 | 3,61% | 6,01% | 40% | 3,8% | giugno (4,8%) |
+
+Varianti del target (skill media sui 3 seed): relativo al livello a 7 giorni **39%**, relativo a D−1 38%,
+in MW 36%. Gradi-ora di riscaldamento e raffrescamento e un modello più grande (1000 alberi, profondità 8)
+non migliorano: restano fuori.
+
+- **Criterio di successo:** la soglia accettabile (30%) è superata su tutti i seed. L'obiettivo del 45%
+  non è raggiungibile in questo mondo simulato: anche la previsione `forecast_load_mw`, che conosce la
+  formula vera del carico, sullo stesso periodo ha skill ~42% (3,16% contro 5,43%, seed 42). Il nostro
+  modello copre circa il 90% della distanza tra benchmark e quel limite. **Decisione:** obiettivo
+  rivisto al 40%.
+- **Errori residui:** concentrati in agosto (chiusure di metà mese che si sommano a ondate di caldo, con
+  solo due agosti nello storico di training) e nei giorni festivi.
+- **Regole di qualità:** il confronto con le stesse ore delle settimane precedenti segnalava soprattutto
+  estremi veri (pomeriggi estivi, giorni freddi, precisione < 10%) e avrebbe tolto al training proprio i
+  casi difficili. La regola sui picchi isolati all'8% trova il 66–75% degli incidenti che spostano il
+  totale nazionale di oltre il 10%, con precisione 82–90%. Gli incidenti piccoli (una zona minore) restano
+  invisibili sul totale, ma pesano anche poco. Soglia al 6% scartata: instabile tra i seed.
+- **Tempi:** un backtest di 48 settimane richiede 1–2 minuti; un addestramento pochi secondi, compatibile
+  con il retraining della demo veloce.

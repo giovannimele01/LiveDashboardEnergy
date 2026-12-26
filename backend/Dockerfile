@@ -6,6 +6,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /srv
 
+# OpenMP runtime, needed by XGBoost.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install dependencies first (cached layer), then copy the source.
 COPY pyproject.toml ./
 RUN mkdir app && touch app/__init__.py && pip install --no-cache-dir -e ".[dev]"

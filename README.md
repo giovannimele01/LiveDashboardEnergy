@@ -116,6 +116,11 @@ docker compose exec backend python -m app.ingestion.cli run all --mode demo --da
 # report di taratura del simulatore (statistiche e grafici, fuori dal repository)
 cd backend && pip install -e ".[report]" && python scripts/simulator_report.py --seed 42 --out ../../simulator-report
 
+# previsione del carico (spec 0002): backtest walk-forward sui dati demo nel database
+docker compose exec backend python -m app.ml.cli backtest --weeks 8
+# report offline su più seed: regole di qualità contro gli incidenti veri, skill del modello
+cd backend && python scripts/forecast_report.py --seeds 42 7 123 --out ../../forecast-report
+
 # frontend con hot reload (backend in docker su :8000)
 cd frontend && npm install && npm run dev   # http://localhost:5173
 ```
