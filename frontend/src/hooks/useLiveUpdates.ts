@@ -7,9 +7,12 @@ import {
   type LiveEvent,
   type ModeResponse,
 } from "../api/client";
+import { throttle } from "../throttle";
 
 const MIN_DELAY_MS = 1_000;
 const MAX_DELAY_MS = 30_000;
+// At the fastest demo speed new data arrives every few seconds: reload at most this often.
+const MIN_RELOAD_MS = 3_000;
 
 /**
  * Keeps a WebSocket open on /api/ws and turns backend events into query invalidations.
@@ -26,13 +29,16 @@ export function useLiveUpdates(): { connected: boolean; bootstrap: BootstrapProg
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let disposed = false;
+    const reloadData = throttle(() => {
+      void queryClient.invalidateQueries({ queryKey: ["aggregate"] });
+      void queryClient.invalidateQueries({ queryKey: ["status"] });
+    }, MIN_RELOAD_MS);
 
     const onEvent = (event: LiveEvent) => {
       switch (event.type) {
         case "data_updated":
           setBootstrap(null);
-          void queryClient.invalidateQueries({ queryKey: ["aggregate"] });
-          void queryClient.invalidateQueries({ queryKey: ["status"] });
+          reloadData.call();
           break;
         case "refresh_failed":
           setBootstrap(null);
@@ -88,6 +94,7 @@ export function useLiveUpdates(): { connected: boolean; bootstrap: BootstrapProg
     return () => {
       disposed = true;
       clearTimeout(retryTimer);
+      reloadData.cancel();
       socket?.close();
     };
   }, [queryClient]);
