@@ -2,7 +2,8 @@
 
 Server -> client events: refresh_started, data_updated, refresh_failed, config_changed,
 bootstrap_progress, drift_triggered; from the forecast: ml_progress, model_promoted,
-forecast_issued, ml_alert.
+forecast_issued, ml_alert,
+model_trained.
 Client -> server messages: {"type": "refresh"} starts a refresh (same as POST /refresh).
 """
 
