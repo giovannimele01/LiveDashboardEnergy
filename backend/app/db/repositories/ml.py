@@ -1,19 +1,22 @@
-"""Jobs and outputs of the load forecast: `ml_runs` and `load_forecasts`.
+"""Jobs, outputs and monitoring of the load forecast: `ml_runs`, `load_forecasts`,
+`ml_daily_scores`, `ml_checks`.
 
 Writes with Core (idempotent upsert on the natural key), reads with plain SQL.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, cast
 
 import pandas as pd
 from sqlalchemy import Connection, Table, insert, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.db.models import LoadForecast, MlRun
+from app.db.models import LoadForecast, MlCheck, MlDailyScore, MlRun
 
 _FORECASTS = cast(Table, LoadForecast.__table__)
 _RUNS = cast(Table, MlRun.__table__)
+_SCORES = cast(Table, MlDailyScore.__table__)
+_CHECKS = cast(Table, MlCheck.__table__)
 _BATCH = 5000
 
 
@@ -134,3 +137,130 @@ _RUNS_SQL = text(
 
 def recent_runs(conn: Connection, limit: int = 20) -> list[dict[str, Any]]:
     return [dict(r) for r in conn.execute(_RUNS_SQL, {"limit": limit}).mappings()]
+
+
+# ---- evaluation --------------------------------------------------------------------------
+
+_LAST_EVALUATED_SQL = text("SELECT max(target_day) FROM ml_daily_scores")
+_FIRST_FORECAST_SQL = text("SELECT min(ts) FROM load_forecasts WHERE kind <> 'benchmark'")
+
+
+def last_evaluated_day(conn: Connection) -> date | None:
+    value = conn.execute(_LAST_EVALUATED_SQL).scalar_one()
+    return value if isinstance(value, date) else None
+
+
+def first_forecast_ts(conn: Connection) -> datetime | None:
+    value = conn.execute(_FIRST_FORECAST_SQL).scalar_one()
+    return value if isinstance(value, datetime) else None
+
+
+def insert_daily_scores(conn: Connection, rows: list[dict[str, Any]]) -> int:
+    """Insert the scores of days not evaluated yet (an evaluated day is final)."""
+    if not rows:
+        return 0
+    stmt = pg_insert(_SCORES).on_conflict_do_nothing(index_elements=["target_day"])
+    conn.execute(stmt, rows)
+    return len(rows)
+
+
+_ALL_SCORES_SQL = text(
+    """
+    SELECT target_day, model, hours, mape, naive_mape, mae_mw, peak_error, skill
+    FROM ml_daily_scores
+    ORDER BY target_day
+    """
+)
+
+
+def all_daily_scores(conn: Connection) -> pd.DataFrame:
+    result = conn.execute(_ALL_SCORES_SQL)
+    return pd.DataFrame(result.fetchall(), columns=list(result.keys()))
+
+
+# Daily scores with rolling 7- and 28-day means over the evaluated days (each day weighs the
+# same); the rolling skill compares the two mean MAPEs. The window is computed on the whole
+# table, then filtered, so that the first days of the range have their full history.
+_SCORES_SQL = text(
+    """
+    WITH rolled AS (
+        SELECT target_day, model, hours, mape, naive_mape, mae_mw, peak_error, skill,
+               avg(mape) OVER w7 AS mape_7d, avg(naive_mape) OVER w7 AS naive_mape_7d,
+               count(*) OVER w7 AS days_7d,
+               avg(mape) OVER w28 AS mape_28d, avg(naive_mape) OVER w28 AS naive_mape_28d,
+               count(*) OVER w28 AS days_28d
+        FROM ml_daily_scores
+        WINDOW w7 AS (ORDER BY target_day RANGE BETWEEN INTERVAL '6 days' PRECEDING
+                      AND CURRENT ROW),
+               w28 AS (ORDER BY target_day RANGE BETWEEN INTERVAL '27 days' PRECEDING
+                       AND CURRENT ROW)
+    )
+    SELECT *,
+           1 - mape_7d / NULLIF(naive_mape_7d, 0) AS skill_7d,
+           1 - mape_28d / NULLIF(naive_mape_28d, 0) AS skill_28d
+    FROM rolled
+    WHERE target_day >= :start AND target_day <= :end
+    ORDER BY target_day
+    """
+)
+
+
+def daily_scores(conn: Connection, start: date, end: date) -> list[dict[str, Any]]:
+    params = {"start": start, "end": end}
+    return [dict(r) for r in conn.execute(_SCORES_SQL, params).mappings()]
+
+
+# ---- checks and alarms ---------------------------------------------------------------------
+
+_LAST_ALERT_SQL = text(
+    """
+    SELECT max(day) FROM ml_checks WHERE name = :name AND alert AND day < :day
+    """
+)
+
+
+def last_alert_day(conn: Connection, name: str, before: date) -> date | None:
+    """Last day before `before` on which the condition of the check held."""
+    value = conn.execute(_LAST_ALERT_SQL, {"name": name, "day": before}).scalar_one()
+    return value if isinstance(value, date) else None
+
+
+def insert_check(conn: Connection, row: dict[str, Any]) -> bool:
+    """Insert a check result; False if that check was already done for that day."""
+    stmt = (
+        pg_insert(_CHECKS)
+        .values(**row)
+        .on_conflict_do_nothing(index_elements=["day", "name"])
+        .returning(_CHECKS.c.id)
+    )
+    return conn.execute(stmt).scalar_one_or_none() is not None
+
+
+_CHECKS_SQL = text(
+    """
+    SELECT day, name, family, value, threshold, alert, raised, details
+    FROM ml_checks
+    WHERE day >= :start AND day <= :end AND (CAST(:name AS text) IS NULL OR name = :name)
+    ORDER BY day, name
+    """
+)
+
+
+def checks(conn: Connection, start: date, end: date, name: str | None) -> list[dict[str, Any]]:
+    params = {"start": start, "end": end, "name": name}
+    return [dict(r) for r in conn.execute(_CHECKS_SQL, params).mappings()]
+
+
+_ALERTS_SQL = text(
+    """
+    SELECT day, name, family, value, threshold, details, created_at
+    FROM ml_checks
+    WHERE raised
+    ORDER BY day DESC, name
+    LIMIT :limit
+    """
+)
+
+
+def alerts(conn: Connection, limit: int) -> list[dict[str, Any]]:
+    return [dict(r) for r in conn.execute(_ALERTS_SQL, {"limit": limit}).mappings()]
