@@ -4,6 +4,7 @@
 Writes with Core (idempotent upsert on the natural key), reads with plain SQL.
 """
 
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Any, cast
 
@@ -264,3 +265,43 @@ _ALERTS_SQL = text(
 
 def alerts(conn: Connection, limit: int) -> list[dict[str, Any]]:
     return [dict(r) for r in conn.execute(_ALERTS_SQL, {"limit": limit}).mappings()]
+
+
+# ---- retraining --------------------------------------------------------------------------
+
+_LAST_RUN_SQL = text(
+    """
+    SELECT id, kind, status, model_version, details
+    FROM ml_runs
+    WHERE kind = ANY(:kinds) AND (CAST(:status AS text) IS NULL OR status = :status)
+    ORDER BY id DESC
+    LIMIT 1
+    """
+)
+
+
+def last_run(
+    conn: Connection, kinds: Sequence[str], status: str | None = None
+) -> dict[str, Any] | None:
+    """Latest run of the given kinds (any status, or only `status`)."""
+    params = {"kinds": list(kinds), "status": status}
+    row = conn.execute(_LAST_RUN_SQL, params).mappings().first()
+    return dict(row) if row else None
+
+
+_RAISED_SQL = text(
+    """
+    SELECT day, name
+    FROM ml_checks
+    WHERE raised AND day >= :start AND day <= :end
+          AND (CAST(:names AS text[]) IS NULL OR name = ANY(:names))
+    ORDER BY day, name
+    """
+)
+
+
+def raised_alarms(
+    conn: Connection, start: date, end: date, names: Sequence[str] | None = None
+) -> list[tuple[date, str]]:
+    params = {"start": start, "end": end, "names": list(names) if names else None}
+    return [(r.day, r.name) for r in conn.execute(_RAISED_SQL, params)]

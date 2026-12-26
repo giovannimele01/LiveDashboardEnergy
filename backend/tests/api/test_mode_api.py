@@ -151,5 +151,7 @@ def test_forecast_endpoints_need_the_ml(client):
         response = client.get(path)
         assert response.status_code == 409, path
         assert "detail" in response.json()
+    assert client.get("/api/monitoring/detection").status_code == 409
+    assert client.post("/api/models/1/promote").status_code == 409
     naive = client.get("/api/forecast", params={"from": "2026-01-01T00:00:00"})
     assert naive.status_code == 422  # dates without a time zone

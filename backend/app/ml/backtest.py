@@ -43,6 +43,7 @@ class BacktestResult:
     predictions: pd.DataFrame  # one row per target hour: features, y, naive, forecast
     folds: list[Fold]
     last_model: LoadForecaster | None = None  # model of the last block (the most recent)
+    training: pd.DataFrame | None = None  # training rows of every block (not imputed)
 
 
 def last_decision_day(inputs: ForecastInputs) -> date:
@@ -114,4 +115,4 @@ def walk_forward(
     # Production fallback: where the model cannot predict, the benchmark is published.
     result["fallback"] = np.isnan(result["forecast"].to_numpy(dtype=float))
     result["published"] = result["forecast"].fillna(result["naive"])
-    return BacktestResult(result, folds, model)
+    return BacktestResult(result, folds, model, train_all)

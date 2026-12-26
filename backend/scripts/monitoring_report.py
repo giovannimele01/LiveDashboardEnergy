@@ -16,8 +16,6 @@ the true drift events of the simulator:
 import argparse
 import pickle
 import sys
-from collections.abc import Iterable
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -28,9 +26,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from forecast_report import simulate  # noqa: E402
 
-from app.ingestion.sources.demo.drift import DriftEvent  # noqa: E402
 from app.ingestion.sources.demo.simulator import EnergySimulator  # noqa: E402
 from app.ml.backtest import BacktestConfig, first_decision_day, walk_forward  # noqa: E402
+from app.ml.detection import EXPECTED, Window, detection, explain, windows  # noqa: E402
 from app.ml.features import build_features, decision_days, decision_time  # noqa: E402
 from app.ml.model import zone_weights  # noqa: E402
 from app.ml.monitoring import (  # noqa: E402
@@ -44,61 +42,11 @@ from app.ml.monitoring import (  # noqa: E402
     rolling,
 )
 
-DETECTION_DAYS = 14  # an alarm within this many days of the onset counts as a detection
-PERMANENT_DAYS = 28  # a permanent drift is "active" for this long after its onset
-EXPECTED = {  # check -> drift family it should detect (spec 0002, §8.5)
-    "page_hinkley": "concept",
-    "skill_28d": "concept",
-    "ks_temp_fc": "covariate",
-    "ks_temp_err": "forecast",
-    "ks_load_rel_d1": "concept",
-}
-
-
-@dataclass(frozen=True)
-class Window:
-    family: str
-    subtype: str
-    start: date
-    end: date
-
-
-def windows(events: Iterable[DriftEvent]) -> list[Window]:
-    out = []
-    for e in events:
-        hours = e.ramp_hours + (e.duration_hours or PERMANENT_DAYS * 24)
-        start = e.onset.date()
-        out.append(Window(e.family, e.subtype, start, (e.onset + timedelta(hours=hours)).date()))
-    return out
-
 
 def episodes(alarm_days: list[date], quiet_days: int) -> list[date]:
     """First day of each alarm episode, as raised in production (`raised_alarms`): a condition
     that lasts is one alarm; it is raised again only after `quiet_days` without it."""
     return raised_alarms(sorted(alarm_days), quiet_days)
-
-
-def explain(day: date, truth: list[Window]) -> str | None:
-    """Family of a drift that started shortly before `day` (or is still in place)."""
-    for w in truth:
-        if w.family == "supply":
-            continue  # never affects the load: alarms during it are false alarms
-        if w.start - timedelta(days=1) <= day <= max(w.end, w.start + timedelta(DETECTION_DAYS)):
-            return w.family
-    return None
-
-
-def detection(
-    alarms: list[date], truth: list[Window], family: str, first: date, last: date
-) -> tuple[int, int, list[int]]:
-    """(events of the family in the period, detected, delays in days)."""
-    events = [w for w in truth if w.family == family and first <= w.start <= last]
-    delays = []
-    for w in events:
-        hits = [(a - w.start).days for a in alarms if 0 <= (a - w.start).days <= DETECTION_DAYS]
-        if hits:
-            delays.append(min(hits))
-    return len(events), len(delays), delays
 
 
 def clean_days(days: list[date], truth: list[Window], margin: int = 7) -> list[date]:

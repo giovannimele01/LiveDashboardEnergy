@@ -47,6 +47,7 @@ class ModelsOut(BaseModel):
     versions: list[ModelVersionOut]
     runs: list[MlRunOut]
     running: bool
+    retraining: bool
     registry_error: str | None
 
 
@@ -88,3 +89,36 @@ class AlertOut(BaseModel):
     threshold: float | None
     details: dict[str, Any] | None
     created_at: datetime
+
+
+class FamilyDetectionOut(BaseModel):
+    family: str
+    drifts: int
+    detected: int
+    median_delay_days: float | None
+
+
+class TrueDriftOut(BaseModel):
+    family: str
+    subtype: str
+    start: date
+    end: date
+    detected: bool
+    detected_by: str | None
+    delay_days: int | None
+
+
+class ExplainedAlarmOut(BaseModel):
+    day: date
+    name: str
+    explained_by: str | None  # family of the true drift, None = false alarm
+
+
+class DetectionOut(BaseModel):
+    first: date
+    last: date
+    families: list[FamilyDetectionOut]
+    drifts: list[TrueDriftOut]
+    alarms: list[ExplainedAlarmOut]
+    false_alarms: int
+    supply_drifts: int

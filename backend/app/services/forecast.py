@@ -10,6 +10,8 @@ clock: it is triggered after every data job and checks which events have been pa
 - The decision time of day D (10:00 local) is passed and D+1 has no forecast yet: publish it
   (the champion, or the benchmark as a fallback). Days skipped while the system was down are
   not forecast afterwards: only the latest decision day counts.
+- Then the monitoring evaluates the complete days (`app.services.monitoring`) and, when due,
+  a retraining starts in its own thread (`app.services.retraining`).
 
 The ML runs in the backend process, in its own thread and with its own lock, so it never
 blocks data ticks. It only works on demo data for now (spec 0002, §2): the real data has no
@@ -19,7 +21,6 @@ weather source yet.
 import logging
 import threading
 import time
-import traceback
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -32,6 +33,7 @@ from app.core.config import Settings
 from app.db.repositories import ml as ml_repo
 from app.domain.energy import TOTAL_ZONE
 from app.ml.data import read_inputs
+from app.ml.detection import PERMANENT_DAYS, summary
 from app.ml.features import decision_time, local_midnight
 from app.ml.forecasting import (
     BACKFILL,
@@ -47,8 +49,17 @@ from app.ml.forecasting import (
 from app.ml.model import LoadForecaster
 from app.ml.monitoring import CHECK_FAMILIES
 from app.ml.registry import ModelRegistry, build_registry, registry_name
+from app.services.ml_jobs import (
+    WorldChangedError,
+    error_text,
+    fail_run,
+    finish_run,
+    finite,
+    start_run,
+)
 from app.services.monitoring import ForecastMonitor
 from app.services.notifier import Notifier
+from app.services.retraining import Retrainer
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +73,9 @@ class MlNotAvailableError(RuntimeError):
     pass
 
 
-class WorldChangedError(RuntimeError):
-    """The demo was reset while a job was running: its results belong to the old world."""
-
-
 RegistryFactory = Callable[[str], ModelRegistry]
+DriftEvents = Callable[[datetime, datetime], list[dict[str, Any]]]
+DETECTION_SPAN = timedelta(days=90)
 
 
 class ForecastService:
@@ -81,9 +90,12 @@ class ForecastService:
         registry_factory: RegistryFactory | None = None,
         background: bool = True,
         clock: Callable[[], float] = time.monotonic,
+        drift_events: DriftEvents | None = None,
     ) -> None:
         """`world()` is the id of the current demo world, None when the forecast does not
-        apply (real data, no mode chosen). `data_clock()` is the time of the data."""
+        apply (real data, no mode chosen). `data_clock()` is the time of the data.
+        `drift_events(start, end)`: the true drifts of the demo, only to verify the monitoring
+        (never an input of the alarms or of the retraining)."""
         self._settings = settings
         self._notifier = notifier
         self._engine = engine
@@ -95,6 +107,8 @@ class ForecastService:
         self._background = background
         self._clock = clock
         self.monitor = ForecastMonitor(settings, engine, notifier)
+        self.retrainer = Retrainer(settings, engine, notifier, world=world, background=background)
+        self._drift_events = drift_events
         self._registries: dict[str, ModelRegistry] = {}
         # World -> clock of the last failed first training (inf once it succeeded).
         self._trained: dict[str, float] = {}
@@ -166,6 +180,9 @@ class ForecastService:
                 self._daily_forecast(world, registry, day, LIVE)
             self._check_world(world)
             self.monitor.evaluate(now)
+            trigger = self.retrainer.due(now)
+            if trigger and not self.retrainer.running:
+                self.retrainer.start(world, registry, now, trigger)
         except WorldChangedError:
             logger.info("Demo reset during an ML job: results discarded")
         except Exception:
@@ -241,9 +258,10 @@ class ForecastService:
             self._progress("backfill", 1, 1)
             details = {
                 "reason": "initial",
+                "data_day": day.isoformat(),
                 "promoted": promoted,
                 "below_acceptable": bool(scores.skill < ACCEPTABLE_SKILL),
-                "scores": _finite(metrics),
+                "scores": finite(metrics),
                 "backfill_rows": written,
                 "folds": len(result.result.folds),
             }
@@ -267,7 +285,7 @@ class ForecastService:
                 champion = registry.champion()
             except Exception as exc:
                 champion = None
-                notes.append(f"registry non raggiungibile: {_error(exc)}")
+                notes.append(f"registry non raggiungibile: {error_text(exc)}")
             if champion is not None:
                 model, label = champion[1], champion[0].version
             elif not notes:
@@ -378,6 +396,31 @@ class ForecastService:
         self._require()
         return self.monitor.alerts(limit)
 
+    def promote(self, version: str) -> dict[str, Any]:
+        """Manual rollback: make `version` (of the current world) the champion again."""
+        world = self._require()
+        now = self._data_clock() or datetime.now(UTC)
+        self.retrainer.rollback(self.registry(world), version, now)
+        return self.models()
+
+    def detection(self, start: date | None, end: date | None) -> dict[str, Any]:
+        """Raised alarms against the true drifts of the demo (default: the last 90 days)."""
+        self._require()
+        if self._drift_events is None:
+            raise MlNotAvailableError("Drift veri non disponibili")
+        end = end or latest_decision_day(self._data_clock() or datetime.now(UTC))
+        start = start or end - DETECTION_SPAN
+        if end < start or end - start > timedelta(days=366):
+            raise ValueError("Intervallo non valido (massimo 366 giorni)")
+        with self._engine.connect() as conn:
+            alarms = ml_repo.raised_alarms(conn, start, end)
+        # Drifts that started before the period may still explain its alarms.
+        events = self._drift_events(
+            local_midnight(start - timedelta(days=PERMANENT_DAYS)).to_pydatetime(),
+            local_midnight(end + timedelta(days=1)).to_pydatetime(),
+        )
+        return summary(alarms, events, start, end)
+
     def models(self) -> dict[str, Any]:
         world = self._require()
         registry = self.registry(world)
@@ -386,7 +429,7 @@ class ForecastService:
             versions = registry.versions()
             champion = registry.champion()
         except Exception as exc:
-            versions, champion, error = [], None, _error(exc)
+            versions, champion, error = [], None, error_text(exc)
         with self._engine.connect() as conn:
             runs = ml_repo.recent_runs(conn)
         return {
@@ -397,13 +440,14 @@ class ForecastService:
                 {
                     "version": v.version,
                     "created_at": v.created_at,
-                    "metrics": _finite(dict(v.metrics)),
+                    "metrics": finite(dict(v.metrics)),
                     "tags": dict(v.tags),
                 }
                 for v in versions
             ],
             "runs": runs,
             "running": self.running,
+            "retraining": self.retrainer.running,
             "registry_error": error,
         }
 
@@ -425,13 +469,10 @@ class ForecastService:
         self._notifier.publish({"type": "ml_progress", "step": step, "done": done, "total": total})
 
     def _start_run(self, kind: str) -> int:
-        with self._engine.begin() as conn:
-            return ml_repo.start_run(conn, kind, datetime.now(UTC))
+        return start_run(self._engine, kind)
 
     def _fail_run(self, run_id: int, exc: Exception) -> None:
-        # After a reset the run table was emptied (and its ids restarted): leave it alone.
-        if not isinstance(exc, WorldChangedError):
-            self._finish_run(run_id, "failed", error=_error(exc))
+        fail_run(self._engine, run_id, exc)
 
     def _finish_run(
         self,
@@ -439,29 +480,5 @@ class ForecastService:
         status: str,
         version: str | None = None,
         details: dict[str, Any] | None = None,
-        error: str | None = None,
     ) -> None:
-        try:
-            with self._engine.begin() as conn:
-                ml_repo.finish_run(
-                    conn,
-                    run_id,
-                    status=status,
-                    finished_at=datetime.now(UTC),
-                    model_version=version,
-                    details=details,
-                    error=error,
-                )
-        except Exception:
-            logger.exception("Could not record the end of ML run %s", run_id)
-
-
-def _finite(values: dict[str, Any]) -> dict[str, Any]:
-    """JSON-safe metrics: NaN becomes None."""
-    return {
-        k: (None if isinstance(v, float) and not np.isfinite(v) else v) for k, v in values.items()
-    }
-
-
-def _error(exc: BaseException) -> str:
-    return "".join(traceback.format_exception_only(exc)).strip()[:500]
+        finish_run(self._engine, run_id, status, version, details)

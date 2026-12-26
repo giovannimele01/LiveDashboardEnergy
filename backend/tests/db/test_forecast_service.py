@@ -15,6 +15,7 @@ from app.ingestion.registry import INGESTION_TABLES
 from app.ml.features import decision_time
 from app.ml.registry import InMemoryRegistry, ModelRegistry
 from app.services.forecast import ForecastService, MlNotAvailableError
+from app.services.retraining import UnknownVersionError
 from tests.fakes import RecordingNotifier, make_settings
 from tests.ml.synthetic import frames
 
@@ -262,3 +263,118 @@ def test_an_ongoing_alarm_is_raised_once(clean):
     alerts = [e for e in notifier.events if e["type"] == "ml_alert"]
     assert [a["day"] for a in alerts] == ["2026-04-01", "2026-04-12"]
     assert [a["day"] for a in service.alerts()] == [date(2026, 4, 12), date(2026, 4, 1)]
+
+
+def _retrainings(engine: Engine) -> list[dict[str, object]]:
+    return [r for r in _runs(engine) if r["kind"] == "retraining"]
+
+
+def test_weekly_retraining_registers_a_challenger_and_promotes_it_only_if_better(clean):
+    clock, notifier = Clock(NOW), RecordingNotifier()
+    registry = InMemoryRegistry()
+    service = _service(clean, clock, notifier, registry=registry)
+    service.trigger()
+    assert _retrainings(clean) == []  # the first training is recent
+
+    clock.now += timedelta(days=7)
+    service.trigger()
+    (retraining,) = _retrainings(clean)
+    details = retraining["details"]
+    assert retraining["status"] == "success" and details["trigger"] == "weekly"
+    assert details["days_compared"] >= 7 and details["decision"]
+    versions = registry.versions()
+    assert [v.version for v in versions] == ["1", "2"]
+    status = versions[1].tags["status"]
+    assert status == ("promoted" if details["promoted"] else "rejected")
+    champion = registry.champion()
+    assert champion is not None
+    assert champion[0].version == ("2" if details["promoted"] else "1")
+    assert any(e["type"] == "model_trained" for e in notifier.events)
+
+    # Retrained recently: nothing until the next week.
+    clock.now += timedelta(days=1)
+    service.trigger()
+    assert len(_retrainings(clean)) == 1
+
+
+def _raise_alarm(engine: Engine, day: date, name: str = "page_hinkley") -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO ml_checks (day, name, family, value, threshold, alert, raised, "
+                "created_at) VALUES (:day, :name, 'concept', 20, 9, true, true, now()) "
+                "ON CONFLICT (day, name) DO UPDATE SET raised = true, alert = true"
+            ),
+            {"day": day, "name": name},
+        )
+
+
+def test_a_concept_alarm_starts_a_retraining_after_the_cooldown(clean):
+    clock, notifier = Clock(NOW), RecordingNotifier()
+    service = _service(clean, clock, notifier)
+    service.trigger()
+    _raise_alarm(clean, date(2026, 4, 21))
+
+    clock.now += timedelta(days=2)  # within the cooldown of 3 days
+    service.trigger()
+    assert _retrainings(clean) == []
+
+    clock.now += timedelta(days=2)
+    service.trigger()
+    (retraining,) = _retrainings(clean)
+    assert retraining["details"]["trigger"] in ("page_hinkley", "skill_28d")
+
+
+def test_manual_rollback_pauses_automatic_promotions(clean):
+    clock, notifier = Clock(NOW), RecordingNotifier()
+    registry = InMemoryRegistry()
+    service = _service(clean, clock, notifier, registry=registry)
+    service.trigger()
+    clock.now += timedelta(days=7)
+    service.trigger()  # version 2 (promoted or not)
+    registry.set_champion("2")
+
+    models = service.promote("1")
+    assert models["champion"] == "1"
+    rollback = [r for r in _runs(clean) if r["kind"] == "rollback"][-1]
+    assert rollback["details"]["previous"] == "2"
+    assert rollback["details"]["pause_until"] == "2026-05-04"
+    assert notifier.events[-1] == {"type": "model_promoted", "version": "1", "reason": "manual"}
+
+    clock.now += timedelta(days=7)  # weekly retraining during the pause
+    service.trigger()
+    last = _retrainings(clean)[-1]["details"]
+    assert last["promoted"] is False and "sospese" in last["decision"]
+    champion = registry.champion()
+    assert champion is not None and champion[0].version == "1"
+
+    with pytest.raises(UnknownVersionError):
+        service.promote("99")
+
+
+def test_detection_compares_alarms_with_the_true_drifts(clean):
+    concept = {
+        "family": "concept",
+        "subtype": "load_level",
+        "onset": datetime(2026, 4, 10, 9, tzinfo=UTC),
+        "ramp_hours": 1,
+        "duration_hours": None,
+    }
+    service = ForecastService(
+        make_settings(),
+        RecordingNotifier(),
+        clean,
+        data_clock=lambda: NOW,
+        world=lambda: "w1",
+        registry_factory=lambda name: InMemoryRegistry(),
+        background=False,
+        drift_events=lambda start, end: [concept],
+    )
+    _raise_alarm(clean, date(2026, 4, 12))
+    out = service.detection(None, None)
+    assert out["last"] == date(2026, 4, 20)
+    assert out["drifts"][0]["detected_by"] == "page_hinkley"
+    assert out["drifts"][0]["delay_days"] == 2
+    assert out["false_alarms"] == 0
+    with pytest.raises(MlNotAvailableError):
+        _service(clean, Clock(NOW), RecordingNotifier()).detection(None, None)

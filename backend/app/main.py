@@ -44,6 +44,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         get_engine(MODE_SCHEMA["demo"]),
         data_clock=jobs.sim_now,
         world=modes.world_id,
+        drift_events=modes.drift_events,
     )
     refresh.add_listener(forecast_service.on_data_job)
     modes.load()

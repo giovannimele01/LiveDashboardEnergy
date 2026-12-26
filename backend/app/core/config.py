@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     ml_ph_delta: float = 0.5  # Page-Hinkley tolerance (percentage points of daily MAPE)
     ml_ph_threshold: float = 9.0  # Page-Hinkley alarm level
     ml_alert_quiet_days: int = 7  # an ongoing condition is not raised again within this period
+    # Retraining (spec 0002, §7.2).
+    ml_retrain_every_days: int = 7  # scheduled retraining
+    ml_retrain_cooldown_days: int = 3  # no retraining on alarm sooner than this after the last
+    ml_eval_weeks: int = 4  # walk-forward weeks to compare challenger and published forecasts
+    ml_rollback_pause_days: int = 7  # automatic promotions pause after a manual rollback
 
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:8080"]
     log_level: str = "INFO"
