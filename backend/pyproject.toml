@@ -17,6 +17,7 @@ dependencies = [
     "apscheduler>=3.10,<4",
     # CPU-only build of XGBoost: the standard wheel also pulls the CUDA libraries (~300 MB).
     "xgboost-cpu>=3.0",
+    "mlflow-skinny>=3.18,<4",
 ]
 
 [project.optional-dependencies]

@@ -11,10 +11,12 @@ The zone temperatures are weighed with the load share of each zone in the traini
 the weights are stored with the model, so that training and production use the same ones.
 """
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Literal
+from pathlib import Path
+from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
@@ -51,6 +53,12 @@ DEFAULT_PARAMS: dict[str, Any] = {
     "seed": 0,
 }
 DEFAULT_ROUNDS = 500
+
+# Files of a saved model (see LoadForecaster.save): the booster in the portable XGBoost JSON
+# format and the metadata needed to rebuild the same inputs.
+BOOSTER_FILE = "model.json"
+META_FILE = "meta.json"
+FORMAT_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -149,3 +157,39 @@ class LoadForecaster:
                 raw = raw * level_of(subset, self.config)
             out[ok] = raw
         return out
+
+    def save(self, directory: Path) -> None:
+        """Write the model to `directory` (created if missing): booster and metadata."""
+        directory.mkdir(parents=True, exist_ok=True)
+        self.booster.save_model(directory / BOOSTER_FILE)
+        meta = {
+            "format_version": FORMAT_VERSION,
+            "config": {
+                "target": self.config.target,
+                "level": self.config.level,
+                "params": dict(self.config.params),
+                "rounds": self.config.rounds,
+            },
+            "weights": self.weights,
+            "trained_on": [d.isoformat() for d in self.trained_on],
+            "n_rows": self.n_rows,
+        }
+        (directory / META_FILE).write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    @classmethod
+    def load(cls, directory: Path) -> "LoadForecaster":
+        meta = json.loads((directory / META_FILE).read_text(encoding="utf-8"))
+        if meta.get("format_version") != FORMAT_VERSION:
+            raise ValueError(f"Unsupported model format: {meta.get('format_version')}")
+        raw = meta["config"]
+        config = ModelConfig(
+            target=cast(Target, raw["target"]),
+            level=cast(Level, raw["level"]),
+            params=raw["params"],
+            rounds=int(raw["rounds"]),
+        )
+        booster = xgb.Booster()
+        booster.load_model(directory / BOOSTER_FILE)
+        first, last = (date.fromisoformat(d) for d in meta["trained_on"])
+        weights = {str(z): float(w) for z, w in meta["weights"].items()}
+        return cls(config, weights, booster, (first, last), int(meta["n_rows"]))

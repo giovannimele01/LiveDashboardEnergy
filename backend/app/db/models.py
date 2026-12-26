@@ -7,7 +7,7 @@ data, `demo` for synthetic data) and are resolved through the connection search_
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -107,3 +107,41 @@ class IngestionRun(Base):
     rows_loaded: Mapped[int] = mapped_column(Integer, default=0)
     rows_rejected: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class MlRun(Base):
+    """Jobs of the load forecast: training, daily forecast, backfill (spec 0002, §9.3)."""
+
+    __tablename__ = "ml_runs"
+    __table_args__ = (Index("ix_ml_runs_kind_started_at", "kind", "started_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16))
+    model_version: Mapped[str | None] = mapped_column(String(32))
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # parameters, metrics
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class LoadForecast(Base):
+    """Day-ahead forecasts of the national load, one row per target hour and model.
+
+    `model` is a version of the registered model, or "naive" for the benchmark (same hour
+    last week), stored at the same decision so that the comparison uses the same hours.
+    `kind`: "live" (daily forecast), "backfill" (history rebuilt after the first training),
+    "benchmark" (naive row), "fallback" (naive row published because the model could not
+    predict).
+    """
+
+    __tablename__ = "load_forecasts"
+    __table_args__ = (Index("ix_load_forecasts_ts", "ts"),)
+
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    model: Mapped[str] = mapped_column(String(32), primary_key=True)
+    forecast_mw: Mapped[float | None] = mapped_column(Float)
+    kind: Mapped[str] = mapped_column(String(16))
+    degraded: Mapped[bool] = mapped_column(Boolean, default=False)
+    quality_notes: Mapped[str | None] = mapped_column(Text)

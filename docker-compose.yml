@@ -22,11 +22,29 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql+psycopg://energy:energy@db:5432/energy
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_DISABLE_AGENT_HINT: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+    ports:
+      - "8000:8000"
+
+  # Experiments and model registry of the load forecast: UI on http://localhost:5000
+  mlflow:
+    build: ./mlflow
+    environment:
+      MLFLOW_DB_ADMIN_URL: postgresql://energy:energy@db:5432/energy
+      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg://energy:energy@db:5432/mlflow
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "5000:5000"
+    volumes:
+      - mlartifacts:/mlartifacts
 
   frontend:
     build: ./frontend
@@ -37,3 +55,4 @@ services:
 
 volumes:
   pgdata:
+  mlartifacts:

@@ -15,6 +15,6 @@ updates:
     schedule: { interval: weekly }
     commit-message: { prefix: "chore(ci)" }
   - package-ecosystem: docker
-    directories: [/backend, /frontend]
+    directories: [/backend, /frontend, /mlflow]
     schedule: { interval: weekly }
     commit-message: { prefix: "chore(docker)" }

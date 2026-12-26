@@ -19,6 +19,9 @@ docker compose up -d --build
 - Dashboard: http://localhost:8080
 - API (Swagger): http://localhost:8000/docs
 - Postgres: `localhost:5433` (energy / energy)
+- MLflow (esperimenti e registry dei modelli di previsione): http://localhost:5000. I metadati
+  stanno nel database `mlflow` dello stesso Postgres (creato al primo avvio), i modelli nel volume
+  `mlartifacts`. Senza `MLFLOW_TRACKING_URI` il backend usa un registry in memoria.
 
 Al primo avvio la dashboard chiede **da dove arrivano i dati**:
 
