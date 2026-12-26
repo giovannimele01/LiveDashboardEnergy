@@ -1,0 +1,150 @@
+"""The load forecaster: one XGBoost model for all the hours of the day (spec 0002, §4.2, §6).
+
+The target is relative to a recent level (mean load of D-1 by default, or of the last 7
+days): trees do not extrapolate, and a relative target absorbs a permanent change of the load
+level at once. Load lags enter relative to the same level. The prediction goes back to MW by
+multiplying by the level. The backtest compared the variants (spec 0002, §4.2): D-1 level
+slightly better than the weekly one, both better than the target in MW.
+
+The zone temperatures are weighed with the load share of each zone in the training window;
+the weights are stored with the model, so that training and production use the same ones.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Literal
+
+import numpy as np
+import pandas as pd
+import xgboost as xgb
+
+from app.ml.features import WEATHER_FEATURES
+
+Target = Literal["relative", "raw"]
+Level = Literal["week", "d1"]
+
+CALENDAR_FEATURES = (
+    "hour",
+    "dow",
+    "doy",
+    "day_type",
+    "day_type_d1",
+    "day_type_d6",
+    "august",
+    "christmas",
+)
+LOAD_FEATURES = ("lag48", "lag168", "d1_mean", "d1_max", "d1_min", "level_week")
+# Rows without these cannot be predicted by the model (the benchmark is used instead).
+REQUIRED_INPUTS = ("lag48", "lag168", "d1_mean", "level_week", "temp_*")
+
+# Native XGBoost parameters (no scikit-learn wrapper: one dependency less).
+DEFAULT_PARAMS: dict[str, Any] = {
+    "objective": "reg:squarederror",
+    "eta": 0.05,
+    "max_depth": 6,
+    "min_child_weight": 5,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "tree_method": "hist",
+    "seed": 0,
+}
+DEFAULT_ROUNDS = 500
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    target: Target = "relative"
+    level: Level = "d1"
+    params: Mapping[str, Any] = field(default_factory=lambda: dict(DEFAULT_PARAMS))
+    rounds: int = DEFAULT_ROUNDS
+
+
+def zone_weights(
+    zone_load: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp
+) -> dict[str, float]:
+    """Share of each zone in the total load of [start, end)."""
+    window = zone_load[(zone_load.index >= start) & (zone_load.index < end)]
+    means = window.mean().fillna(0.0)
+    total = float(means.sum())
+    if total <= 0:
+        return {str(z): 1.0 / len(means) for z in means.index} if len(means) else {}
+    return {str(z): float(v) / total for z, v in means.items()}
+
+
+def level_of(rows: pd.DataFrame, config: ModelConfig) -> np.ndarray:
+    column = "level_week" if config.level == "week" else "d1_mean"
+    return rows[column].to_numpy(dtype=float)
+
+
+def design(rows: pd.DataFrame, weights: Mapping[str, float], config: ModelConfig) -> pd.DataFrame:
+    """Model inputs: calendar, load (relative to the level, or raw), weighted temperatures."""
+    x = pd.DataFrame({name: rows[name].to_numpy(dtype=float) for name in CALENDAR_FEATURES})
+    level = level_of(rows, config)
+    for name in LOAD_FEATURES:
+        values = rows[name].to_numpy(dtype=float)
+        x[name] = values / level if config.target == "relative" else values
+    for name in WEATHER_FEATURES:
+        total = np.zeros(len(rows))
+        for zone, weight in weights.items():
+            total = total + weight * rows[f"{name}_{zone}"].to_numpy(dtype=float)
+        x[name] = total
+    return x
+
+
+def usable(rows: pd.DataFrame) -> np.ndarray:
+    """Rows with every input the model needs."""
+    ok = np.ones(len(rows), dtype=bool)
+    for name in REQUIRED_INPUTS:
+        columns = (
+            [c for c in rows.columns if c.startswith(name[:-1])] if name.endswith("*") else [name]
+        )
+        for column in columns:
+            ok &= ~np.isnan(rows[column].to_numpy(dtype=float))
+    return ok
+
+
+class LoadForecaster:
+    def __init__(
+        self,
+        config: ModelConfig,
+        weights: dict[str, float],
+        booster: xgb.Booster,
+        trained_on: tuple[date, date],
+        n_rows: int,
+    ) -> None:
+        self.config = config
+        self.weights = weights
+        self.booster = booster
+        self.trained_on = trained_on  # first and last target day of the training rows
+        self.n_rows = n_rows
+
+    @classmethod
+    def fit(
+        cls, rows: pd.DataFrame, weights: dict[str, float], config: ModelConfig | None = None
+    ) -> "LoadForecaster":
+        """Train on rows with a known target and every input (see `usable`)."""
+        config = config or ModelConfig()
+        rows = rows[usable(rows) & ~np.isnan(rows["y"].to_numpy(dtype=float))]
+        if rows.empty:
+            raise ValueError("No usable training rows")
+        x = design(rows, weights, config)
+        y = rows["y"].to_numpy(dtype=float)
+        target = y / level_of(rows, config) if config.target == "relative" else y
+        booster = xgb.train(
+            dict(config.params), xgb.DMatrix(x, label=target), num_boost_round=config.rounds
+        )
+        days = pd.DatetimeIndex(rows["decision_day"]) + pd.Timedelta(days=1)
+        return cls(config, weights, booster, (days.min().date(), days.max().date()), len(rows))
+
+    def predict(self, rows: pd.DataFrame) -> np.ndarray:
+        """MW for each row; NaN where an input is missing (the caller falls back)."""
+        out = np.full(len(rows), np.nan)
+        ok = usable(rows)
+        if ok.any():
+            subset = rows[ok]
+            raw = self.booster.predict(xgb.DMatrix(design(subset, self.weights, self.config)))
+            if self.config.target == "relative":
+                raw = raw * level_of(subset, self.config)
+            out[ok] = raw
+        return out
