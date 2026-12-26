@@ -1,10 +1,11 @@
 """The load forecaster: one XGBoost model for all the hours of the day (spec 0002, §4.2, §6).
 
-The target is relative to a recent level (mean load of D-1 by default, or of the last 7
-days): trees do not extrapolate, and a relative target absorbs a permanent change of the load
+The target is relative to a recent level (mean load of the last 7 days by default, or of
+D-1): trees do not extrapolate, and a relative target absorbs a permanent change of the load
 level at once. Load lags enter relative to the same level. The prediction goes back to MW by
-multiplying by the level. The backtest compared the variants (spec 0002, §4.2): D-1 level
-slightly better than the weekly one, both better than the target in MW.
+multiplying by the level. The backtest on three seeds (spec 0002, §15) found the two levels
+equivalent and both better than the target in MW; the weekly level is the steadier one when
+D-1 is a holiday.
 
 The zone temperatures are weighed with the load share of each zone in the training window;
 the weights are stored with the model, so that training and production use the same ones.
@@ -55,7 +56,7 @@ DEFAULT_ROUNDS = 500
 @dataclass(frozen=True)
 class ModelConfig:
     target: Target = "relative"
-    level: Level = "d1"
+    level: Level = "week"
     params: Mapping[str, Any] = field(default_factory=lambda: dict(DEFAULT_PARAMS))
     rounds: int = DEFAULT_ROUNDS
 

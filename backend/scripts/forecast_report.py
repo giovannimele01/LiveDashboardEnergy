@@ -128,7 +128,7 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, nargs="+", default=[42])
     parser.add_argument("--years", type=int, default=3)
     parser.add_argument("--weeks", type=int, default=48)
-    parser.add_argument("--variants", nargs="+", default=["relative:d1"])
+    parser.add_argument("--variants", nargs="+", default=["relative:week"])
     parser.add_argument("--ratios", type=float, nargs="+", default=[0.06, 0.08, 0.10])
     parser.add_argument("--out", type=Path, default=None, help="folder for the charts")
     args = parser.parse_args()

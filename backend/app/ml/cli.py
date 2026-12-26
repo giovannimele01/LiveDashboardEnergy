@@ -27,7 +27,7 @@ def main() -> None:
     bt.add_argument("--weeks", type=int, default=48)
     bt.add_argument("--train-days", type=int, default=730)
     bt.add_argument("--target", choices=["relative", "raw"], default="relative")
-    bt.add_argument("--level", choices=["week", "d1"], default="d1")
+    bt.add_argument("--level", choices=["week", "d1"], default="week")
     args = parser.parse_args()
 
     configure_logging()

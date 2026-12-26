@@ -14,8 +14,9 @@ the decision. If the next hour is not there yet, the hour is not checked for spi
 
 The outlier rule was chosen with the offline report (scripts/forecast_report.py): comparing
 each hour with the same hour of the previous weeks discarded mostly genuine extremes (heat
-waves, cold days) and missed half of the incidents. The spike rule finds ~80% of the incidents
-that move the national total by more than 10%, and ~3 flagged hours out of 4 are real ones.
+waves, cold days) and missed half of the incidents. On three seeds the spike rule (8%) finds
+~70% of the incidents that move the national total by more than 10%, and more than 8 flagged
+hours out of 10 are real incidents (a 6% threshold was unstable across seeds).
 """
 
 from dataclasses import dataclass
@@ -30,7 +31,7 @@ MISSING, ZERO, STUCK, OUTLIER = "missing", "zero", "stuck", "outlier"
 
 @dataclass(frozen=True)
 class QualityRules:
-    spike_ratio: float = 0.06  # distance from the mean of the adjacent hours
+    spike_ratio: float = 0.08  # distance from the mean of the adjacent hours
     max_imputed_hours: int = 6  # more imputed hours in D-1 make the forecast "degraded"
 
 
