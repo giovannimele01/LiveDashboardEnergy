@@ -35,6 +35,16 @@ Page-Hinkley sull'errore giornaliero, KS sugli input e qualità dei dati. Le sog
 Ogni 7 giorni di dati, o a un allarme di Page-Hinkley o di skill, un retraining confronta la stessa ricetta
 (walk-forward sulle ultime 4 settimane) con le previsioni pubblicate davvero e la promuove se è migliore.
 
+La scheda **Previsione** della dashboard (http://localhost:8080/#previsione) mostra:
+- il modello in uso e la storia delle versioni, con il pulsante «Rimetti in uso» per il rollback;
+- il carico orario effettivo, la previsione e la settimana precedente (7, 14 o 28 giorni);
+- l'errore giornaliero e la skill mobile rispetto alle soglie del 30% (accettabile) e del 40% (obiettivo);
+- l'ultimo valore di ogni controllo del monitoraggio e gli allarmi.
+
+L'interruttore «Confronta con i drift veri», spento di default, aggiunge l'inizio dei drift del simulatore sui
+grafici, l'attribuzione di ogni allarme e quanti drift il monitoraggio ha rilevato. Serve solo a valutare il
+monitoraggio: in esercizio questi dati non esistono e il ML non li usa mai.
+
 Al primo avvio la dashboard chiede **da dove arrivano i dati**:
 
 | Modalità | Sorgente | Schema Postgres | Aggiornamento |
@@ -114,7 +124,7 @@ In `.env` imposta `TERNA_CLIENT_ID` e `TERNA_CLIENT_SECRET`, poi `docker compose
 | GET | `/api/data/{dataset}/aggregate?metric=&days=` | valore per zona/fonte negli ultimi N giorni di dati |
 | POST | `/api/refresh` | dati reali: scarica la finestra; demo: avanza di 1 ora (409 se già in corso) |
 | GET | `/api/status` | modalità, ora simulata (`sim_now`), stato del job, ultimo dato e ultimo run per dataset |
-| GET | `/api/forecast?from=&to=` | previsione del carico (solo demo): per ora effettivo, previsione pubblicata, settimana precedente, tipo (`live`, `backfill`, `fallback`), flag degradata. Senza date: ultime 2 settimane fino a D+1 |
+| GET | `/api/forecast?from=&to=&days=` | previsione del carico (solo demo): per ora effettivo, previsione pubblicata, settimana precedente, tipo (`live`, `backfill`, `fallback`), flag degradata. Senza date: gli ultimi `days` giorni (default 14) fino a D+1 |
 | GET | `/api/models` | modelli del mondo demo corrente: versioni con metriche, champion, ultimi job ML |
 | GET | `/api/forecast/scores?from=&to=` | giorni valutati: errore del modello e della settimana precedente, skill, valori mobili a 7 e 28 giorni |
 | GET | `/api/monitoring/checks?name=&from=&to=` | controlli del monitoraggio (skill, Page-Hinkley, KS, qualità degli input) con soglie |

@@ -169,3 +169,46 @@ input[aria-invalid="true"] { border-color: var(--error); }
 .bootstrap p { margin: 0 0 12px; }
 .progress { height: 10px; border-radius: 5px; background: var(--accent-soft); overflow: hidden; margin-bottom: 6px; }
 .progress-bar { height: 100%; background: var(--accent); transition: width 0.3s; }
+
+/* ---- Page tabs ---- */
+.header-block { display: grid; gap: 14px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+.tabs a {
+  padding: 8px 14px; color: var(--muted); text-decoration: none; font-weight: 600;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.tabs a:hover { color: var(--text); }
+.tabs a.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ---- Forecast page ---- */
+h3 { margin: 20px 0 8px; font-size: 0.95rem; }
+.field-label { font-size: 0.8rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.toggle { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
+.chart { margin: 0; min-width: 0; }
+.chart figcaption { font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+.chart-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.chart-tooltip {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+  font-size: 0.82rem; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+.chart-tooltip dl { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 6px 0 0; }
+.chart-tooltip dt { color: var(--muted); }
+.chart-tooltip dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.chart-tooltip p { margin: 6px 0 0; }
+.model-summary { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: flex-start; }
+.model-summary > div { display: grid; gap: 4px; }
+.model-version { font-size: 1.6rem; }
+.model-flags { margin-left: auto; display: flex !important; gap: 8px; flex-wrap: wrap; }
+.badge-champion { margin-left: 8px; font-size: 0.72rem; padding: 2px 8px; }
+.scroll-y { max-height: 320px; overflow-y: auto; }
+.truth-panel { border-style: dashed; border-color: var(--accent); }
+.data-tables summary { cursor: pointer; font-weight: 600; }
+.data-tables[open] summary { margin-bottom: 12px; }
+caption { text-align: left; font-weight: 600; font-size: 0.85rem; padding-bottom: 6px; }
+code { font-size: 0.85em; }
+
+@media (max-width: 760px) {
+  .chart-pair { grid-template-columns: 1fr; }
+  .model-flags { margin-left: 0; }
+}

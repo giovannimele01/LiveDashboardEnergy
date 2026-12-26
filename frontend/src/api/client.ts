@@ -143,7 +143,136 @@ export type LiveEvent =
   | { type: "refresh_rejected"; error: string }
   | ({ type: "config_changed" } & ModeResponse)
   | ({ type: "bootstrap_progress" } & BootstrapProgress)
-  | { type: "drift_triggered"; event: DriftEvent };
+  | { type: "drift_triggered"; event: DriftEvent }
+  | ({ type: "ml_progress" } & MlProgress)
+  | { type: "forecast_issued"; kind: string; target_day: string; model: string | null }
+  | { type: "model_trained"; version: string; trigger: string; promoted: boolean; decision: string }
+  | { type: "model_promoted"; version: string; reason: string }
+  | { type: "ml_alert"; day: string; name: string; family: string };
+
+// ---- Day-ahead load forecast (demo data only) ----------------------------------------
+
+export interface ForecastPoint {
+  ts: string;
+  actual_mw: number | null;
+  forecast_mw: number | null;
+  naive_mw: number | null;
+  model: string;
+  /** live | backfill | fallback */
+  kind: string;
+  degraded: boolean;
+  quality_notes: string | null;
+  issued_at: string;
+}
+
+export interface ForecastResponse {
+  start: string;
+  end: string;
+  points: ForecastPoint[];
+}
+
+export interface ModelVersion {
+  version: string;
+  created_at: string;
+  metrics: Record<string, number | null>;
+  tags: Record<string, string>;
+}
+
+export interface MlRun {
+  id: number;
+  kind: string;
+  started_at: string;
+  finished_at: string | null;
+  status: string;
+  model_version: string | null;
+  details: Record<string, unknown> | null;
+  error: string | null;
+}
+
+export interface ModelsResponse {
+  world_id: string;
+  registry: string;
+  champion: string | null;
+  versions: ModelVersion[];
+  runs: MlRun[];
+  running: boolean;
+  retraining: boolean;
+  registry_error: string | null;
+}
+
+export interface DailyScore {
+  target_day: string;
+  model: string;
+  hours: number;
+  mape: number | null;
+  naive_mape: number | null;
+  mae_mw: number | null;
+  peak_error: number | null;
+  skill: number | null;
+  mape_7d: number | null;
+  naive_mape_7d: number | null;
+  skill_7d: number | null;
+  days_7d: number;
+  mape_28d: number | null;
+  naive_mape_28d: number | null;
+  skill_28d: number | null;
+  days_28d: number;
+}
+
+export interface Check {
+  day: string;
+  name: string;
+  /** performance | concept | data_drift | input_quality */
+  family: string;
+  value: number | null;
+  threshold: number | null;
+  alert: boolean;
+  raised: boolean;
+  details: Record<string, unknown> | null;
+}
+
+export interface Alert {
+  day: string;
+  name: string;
+  family: string;
+  value: number | null;
+  threshold: number | null;
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface TrueDrift {
+  family: string;
+  subtype: string;
+  start: string;
+  end: string;
+  detected: boolean;
+  detected_by: string | null;
+  delay_days: number | null;
+}
+
+export interface Detection {
+  first: string;
+  last: string;
+  families: {
+    family: string;
+    drifts: number;
+    detected: number;
+    median_delay_days: number | null;
+  }[];
+  drifts: TrueDrift[];
+  /** explained_by: family of the true drift, null = false alarm */
+  alarms: { day: string; name: string; explained_by: string | null }[];
+  false_alarms: number;
+  supply_drifts: number;
+}
+
+export interface MlProgress {
+  /** training | backfill | retraining */
+  step: string;
+  done: number;
+  total: number;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -186,6 +315,14 @@ export const api = {
     request<ModeResponse>("/demo/reset", jsonBody("POST", { seed })),
   triggerDrift: (family: string) =>
     request<DriftEvent>("/demo/drift-events", jsonBody("POST", { family })),
+  forecast: (days: number) => request<ForecastResponse>(`/forecast?days=${days}`),
+  models: () => request<ModelsResponse>("/models"),
+  scores: () => request<DailyScore[]>("/forecast/scores"),
+  checks: () => request<Check[]>("/monitoring/checks"),
+  alerts: () => request<Alert[]>("/monitoring/alerts"),
+  detection: () => request<Detection>("/monitoring/detection"),
+  promote: (version: string) =>
+    request<ModelsResponse>(`/models/${encodeURIComponent(version)}/promote`, { method: "POST" }),
 };
 
 function jsonBody(method: string, body: unknown): RequestInit {

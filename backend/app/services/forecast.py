@@ -353,10 +353,12 @@ class ForecastService:
 
     # ---- reads (API) -------------------------------------------------------------------
 
-    def series(self, start: datetime | None, end: datetime | None) -> dict[str, Any]:
+    def series(
+        self, start: datetime | None, end: datetime | None, days: int | None = None
+    ) -> dict[str, Any]:
         """Forecast, actual and benchmark per hour in [start, end).
 
-        Defaults: up to the end of the latest forecast day (D+1), two weeks back.
+        Defaults: up to the end of the latest forecast day (D+1), `days` back (two weeks).
         """
         self._require()
         if end is None:
@@ -364,7 +366,7 @@ class ForecastService:
             day = latest_decision_day(now, self._settings.ml_decision_hour)
             end = local_midnight(day + timedelta(days=2)).to_pydatetime()
         if start is None:
-            start = end - DEFAULT_SPAN
+            start = end - (timedelta(days=days) if days else DEFAULT_SPAN)
         if end <= start or end - start > MAX_SPAN:
             raise ValueError(f"Intervallo non valido (massimo {MAX_SPAN.days} giorni)")
         with self._engine.connect() as conn:

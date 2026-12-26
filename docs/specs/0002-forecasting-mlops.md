@@ -205,6 +205,20 @@ Scelte fatte in fase D2:
 - **Dopo un rollback manuale** le promozioni automatiche si sospendono per 7 giorni di dati: i retraining
   continuano e vengono registrati, ma non sostituiscono la scelta fatta a mano.
 
+Scelte fatte in fase E (pagina "Previsione"):
+
+- **Due schede** nell'intestazione, Dashboard e Previsione, con la scheda attiva nell'indirizzo
+  (`#previsione`). La pagina è caricata a richiesta: la libreria dei grafici (Recharts) non pesa sulla
+  dashboard.
+- **Drift veri come linee di inizio**, non come fasce: i drift durano settimane e le fasce sovrapposte
+  coprivano tutto il grafico. Solo le famiglie che cambiano il carico; i drift dell'offerta rinnovabile
+  compaiono nell'elenco con "nessun allarme atteso".
+- **Aggiornamento live:** ogni evento ML (`forecast_issued`, `model_trained`, `model_promoted`,
+  `ml_alert`) e ogni nuovo dato ricaricano le query della pagina, al massimo una volta ogni 3 secondi;
+  `ml_progress` mostra l'avanzamento di addestramento e retraining.
+- **Nessun calcolo nel frontend:** errori, skill, allarmi e attribuzioni arrivano dall'API; la pagina
+  li rimodella soltanto. Una tabella con i dati dei grafici è sempre disponibile.
+
 ### 7.3 Storico iniziale delle previsioni (backfill)
 
 Dopo il bootstrap dei dati, il primo addestramento usa la stessa procedura del §7.2 sulle ultime
@@ -415,8 +429,8 @@ Per le presentazioni si aggiunge l'opzione **"1 s (presentazione)"** alle cadenz
 
 - **WebSocket:** nuovi eventi `forecast_issued`, `model_promoted`, `ml_alert`.
 - **Frontend:** pagina **"Previsione"** con il grafico di effettivo, previsione e settimana precedente;
-  errore e skill mobili; versione del modello in uso e storia; pannello di monitoraggio con allarmi e
-  drift veri sovrapposti. In modalità reale la pagina indica che il ML è disponibile solo con i dati demo.
+  errore e skill mobili; versione del modello in uso e storia; pannello di monitoraggio con allarmi;
+  confronto opzionale con i drift veri (§8.5). In modalità reale la pagina indica che il ML è disponibile solo con i dati demo.
 - **Configurazione** (`.env.example`): `ML_ENABLED`, `ML_DECISION_HOUR=10`, `ML_TRAIN_WINDOW_DAYS=730`,
   `ML_RETRAIN_EVERY_DAYS=7`, `ML_EVAL_WEEKS=4`, `ML_BACKFILL_WEEKS=8`, `MLFLOW_TRACKING_URI`, soglie del
   monitoraggio.

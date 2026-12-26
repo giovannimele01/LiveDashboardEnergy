@@ -165,6 +165,8 @@ def test_series_and_models_for_the_api(clean):
     assert last["kind"] == "live" and last["model"] == "1"
     assert last["forecast_mw"] and last["naive_mw"] and last["actual_mw"]
     assert all(p["quality_notes"] is None for p in points)  # NULL, never the text "NaN"
+    week = service.series(None, None, days=7)
+    assert week["end"] == series["end"] and len(week["points"]) == 7 * 24
 
     models = service.models()
     assert models["champion"] == "1" and models["world_id"] == "w1"
