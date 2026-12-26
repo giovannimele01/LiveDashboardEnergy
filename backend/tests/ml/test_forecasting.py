@@ -12,8 +12,10 @@ from app.ml.forecasting import (
     LIVE,
     NAIVE_MODEL,
     backfill,
+    challenge,
     issue_forecast,
     latest_decision_day,
+    promotion_decision,
     publication,
 )
 from app.ml.model import DEFAULT_PARAMS, LoadForecaster, ModelConfig
@@ -97,3 +99,49 @@ def test_backfill_is_walk_forward_on_the_last_weeks():
     # The candidate champion is the model of the last week, trained only on earlier days.
     assert result.model.trained_on[1] < date(2026, 4, 13) + timedelta(days=1)
     assert result.scores.days == 14 and result.scores.skill > 0
+
+
+def _daily(mapes: list[float], naive: float = 6.0, start: date = date(2026, 4, 1)) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "target_day": [start + timedelta(days=i) for i in range(len(mapes))],
+            "mape": mapes,
+            "naive_mape": naive,
+        }
+    )
+
+
+def test_promotion_needs_a_better_mape_and_a_positive_skill():
+    published = _daily([4.0] * 10)
+    better = promotion_decision(_daily([3.0] * 10), published, paused=False)
+    assert better.promote and better.days == 10
+    assert better.challenger_skill == pytest.approx(0.5)
+
+    worse = promotion_decision(_daily([4.5] * 10), published, paused=False)
+    assert not worse.promote and "non migliora" in worse.reason
+
+    bad_period = _daily([9.0] * 10)  # published forecasts were even worse than the benchmark
+    no_skill = promotion_decision(_daily([7.0] * 10), bad_period, paused=False)
+    assert not no_skill.promote and "settimana precedente" in no_skill.reason
+
+    paused = promotion_decision(_daily([3.0] * 10), published, paused=True)
+    assert not paused.promote and "sospese" in paused.reason
+
+    few = promotion_decision(_daily([3.0] * 3), published, paused=False)
+    assert not few.promote and few.days == 3
+
+
+def test_challenger_is_compared_on_common_days_only():
+    published = _daily([4.0] * 5, start=date(2026, 4, 1))
+    challenger = _daily([3.0] * 10, start=date(2026, 4, 3))
+    decision = promotion_decision(challenger, published, paused=False, min_days=3)
+    assert decision.days == 3 and decision.champion_mape == pytest.approx(4.0)
+
+
+def test_challenge_evaluates_the_last_weeks_and_trains_up_to_the_day():
+    result = challenge(INPUTS, date(2026, 4, 20), weeks=2, train_days=60, model=FAST)
+    assert len(result.result.folds) == 2
+    assert result.daily["target_day"].min() == date(2026, 4, 7)
+    assert result.daily["target_day"].max() == date(2026, 4, 20)
+    # The final model knows every target day before the decision day, not just the folds'.
+    assert result.model.trained_on[1] == date(2026, 4, 19)

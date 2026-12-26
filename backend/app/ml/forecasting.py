@@ -21,11 +21,12 @@ import numpy as np
 import pandas as pd
 
 from app.domain.calendar_it import LOCAL_TZ
-from app.ml.backtest import BacktestConfig, BacktestResult, walk_forward
+from app.ml.backtest import BacktestConfig, BacktestResult, training_rows, walk_forward
 from app.ml.data import ForecastInputs
 from app.ml.features import DECISION_HOUR, build_features, decision_time, local_midnight
 from app.ml.metrics import Scores, score
-from app.ml.model import LoadForecaster, ModelConfig
+from app.ml.model import LoadForecaster, ModelConfig, zone_weights
+from app.ml.monitoring import daily_scores
 from app.ml.quality import QualityRules
 
 LIVE = "live"
@@ -158,3 +159,82 @@ def backfill(
         raise ValueError("No backfill week")
     forecasts = publication(result.predictions, model=BACKFILL_MODEL, kind=BACKFILL)
     return Backfill(forecasts, result, score(result.predictions), result.last_model)
+
+
+# ---- retraining: challenger against champion (spec 0002, §7.2) ----------------------------
+
+
+@dataclass
+class Challenge:
+    result: BacktestResult  # walk-forward of the recipe on the last weeks
+    daily: pd.DataFrame  # its daily scores (as published: benchmark where it cannot predict)
+    model: LoadForecaster  # the recipe trained on the full window up to the decision day
+
+
+def challenge(
+    inputs: ForecastInputs,
+    day: date,
+    *,
+    weeks: int,
+    train_days: int,
+    model: ModelConfig | None = None,
+    rules: QualityRules | None = None,
+    on_fold: Callable[[int, int], None] | None = None,
+) -> Challenge:
+    """Evaluate the recipe honestly on the `weeks` weeks before `day` (one model per week,
+    trained only on earlier data), then train it on the `train_days` known at `day`."""
+    config = BacktestConfig(
+        weeks=weeks,
+        train_days=train_days,
+        model=model or ModelConfig(),
+        rules=rules or QualityRules(),
+    )
+    result = walk_forward(inputs, config, last_day=day - timedelta(days=1), on_fold=on_fold)
+    if result.training is None:
+        raise ValueError("No training rows")
+    rows = training_rows(result.training, day, train_days)
+    weights = zone_weights(
+        inputs.zone_load, local_midnight(day - timedelta(days=train_days)), local_midnight(day)
+    )
+    final = LoadForecaster.fit(rows, weights, config.model)
+    predictions = result.predictions
+    daily = daily_scores(predictions.assign(forecast=predictions["published"]))
+    return Challenge(result, daily, final)
+
+
+@dataclass(frozen=True)
+class Decision:
+    promote: bool
+    reason: str
+    days: int  # days compared
+    challenger_mape: float | None
+    champion_mape: float | None
+    naive_mape: float | None
+    challenger_skill: float | None
+
+
+def promotion_decision(
+    challenger: pd.DataFrame, published: pd.DataFrame, *, paused: bool, min_days: int = 7
+) -> Decision:
+    """Promote if the challenger beats what was really published on the same evaluated days
+    (MAPE) and the benchmark (skill >= 0).
+
+    `challenger`: its daily scores; `published`: the evaluated days (`ml_daily_scores`), whose
+    `naive_mape` is the benchmark of both.
+    """
+    days = set(challenger["target_day"]) & set(published["target_day"])
+    ch = challenger[challenger["target_day"].isin(days)]
+    pub = published[published["target_day"].isin(days)]
+    if len(days) < min_days:
+        return Decision(False, f"solo {len(days)} giorni confrontabili", len(days), *(None,) * 4)
+    ch_mape, pub_mape = float(ch["mape"].mean()), float(pub["mape"].mean())
+    naive = float(pub["naive_mape"].mean())
+    skill = 1.0 - ch_mape / naive if naive > 0 else float("nan")
+    values = (len(days), ch_mape, pub_mape, naive, skill)
+    if paused:
+        return Decision(False, "promozioni sospese dopo un rollback manuale", *values)
+    if not ch_mape < pub_mape:
+        return Decision(False, "il challenger non migliora le previsioni pubblicate", *values)
+    if not skill >= 0:
+        return Decision(False, "il challenger non batte la settimana precedente", *values)
+    return Decision(True, f"MAPE da {pub_mape:.2f}% a {ch_mape:.2f}%", *values)
