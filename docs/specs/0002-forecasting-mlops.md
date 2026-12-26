@@ -56,12 +56,14 @@ Sui 3 anni simulati il suo MAPE è **5,6–6,0%** (seed 42, 7, 123).
 
 **Criterio di successo** (sul backtest e poi in esercizio):
 
-| Livello | Skill | MAPE indicativo |
-|---|---|---|
-| accettabile | ≥ 30% | ≤ ~4% |
-| obiettivo | ~45% | ≤ ~3,3% |
+| Livello | Skill | MAPE indicativo | Ruolo |
+|---|---|---|---|
+| accettabile | ≥ 30% | ≤ ~4% | soglia minima; in esercizio, sotto il 30% a 28 giorni scatta l'allarme di prestazioni e il retraining (§8.1) |
+| obiettivo | ~40% | ≤ ~3,6% | traguardo per leggere e comunicare i risultati (report, dashboard); non fa scattare nulla |
 
 Il limite inferiore pratico è l'errore delle previsioni meteo, che nessun modello può eliminare.
+L'obiettivo era al 45%, stimato prima dei dati; la fase A ha misurato il limite di questo mondo simulato
+(~42%) e l'ha riportato al 40% (§15).
 
 **Confronto interno:** ogni nuovo modello (challenger) si confronta con il modello in uso (champion), §7.
 
@@ -408,7 +410,7 @@ Una milestone GitHub ("ML in produzione"), con branch e PR separati:
 | # | Domanda | Decisione |
 |---|---|---|
 | 1 | Output | previsione puntuale; P10–P90 in seguito |
-| 2 | Metriche e successo | MAPE principale; skill ≥ 30% accettabile, ~45% obiettivo |
+| 2 | Metriche e successo | MAPE principale; skill ≥ 30% accettabile, ~40% obiettivo (rivisto dopo la fase A) |
 | 3 | Benchmark | solo la settimana precedente; `forecast_load_mw` ignorata |
 | 4 | Dati mancanti alla previsione | stima dalla settimana precedente, previsione degradata; ripiego sulla settimana precedente |
 | 5 | Storico sporco | esclusione con regole generiche; incidenti veri solo per la verifica |
@@ -441,7 +443,7 @@ non migliorano: restano fuori.
 - **Criterio di successo:** la soglia accettabile (30%) è superata su tutti i seed. L'obiettivo del 45%
   non è raggiungibile in questo mondo simulato: anche la previsione `forecast_load_mw`, che conosce la
   formula vera del carico, sullo stesso periodo ha skill ~42% (3,16% contro 5,43%, seed 42). Il nostro
-  modello copre circa il 90% della distanza tra benchmark e quel limite. **Da decidere:** obiettivo
+  modello copre circa il 90% della distanza tra benchmark e quel limite. **Decisione:** obiettivo
   rivisto al 40%.
 - **Errori residui:** concentrati in agosto (chiusure di metà mese che si sommano a ondate di caldo, con
   solo due agosti nello storico di training) e nei giorni festivi.
