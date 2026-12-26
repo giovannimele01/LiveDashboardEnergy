@@ -16,6 +16,7 @@ from sqlalchemy import Engine, text
 from alembic import command
 from app.core import config as app_config
 from app.core import db as app_db
+from app.ml.data import read_inputs
 from app.services.data_mode import SqlSettingsStore
 from app.services.ingestion_jobs import IngestionJobs
 from tests.fakes import make_settings
@@ -140,3 +141,39 @@ def test_demo_engine_reads_demo_tables(engine):
         assert conn.execute(text("SHOW search_path")).scalar_one() == "demo"
         n = conn.execute(text("SELECT count(*) FROM load")).scalar_one()
     assert n == _count(engine, "SELECT count(*) FROM demo.load")
+
+
+def test_ml_inputs_are_read_from_the_tables(engine):
+    t0 = datetime(2001, 3, 1, tzinfo=UTC)
+    rows = [
+        {"ts": t0 + timedelta(hours=h), "zone": z, "v": 100.0 + h}
+        for h in range(3)
+        for z in ("NORD", "ITALIA")
+    ]
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO load (ts, zone, total_load_mw) VALUES (:ts, :zone, :v)"), rows
+        )
+        conn.execute(
+            text(
+                "INSERT INTO weather_observation (ts, zone, temperature_c) VALUES (:ts, 'NORD', 5)"
+            ),
+            [{"ts": r["ts"]} for r in rows if r["zone"] == "NORD"],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO weather_forecast (issued_at, available_at, ts, zone, temperature_c) "
+                "VALUES (:issued, :available, :ts, 'NORD', 6)"
+            ),
+            {"issued": t0, "available": t0 + timedelta(hours=5), "ts": t0 + timedelta(hours=1)},
+        )
+    try:
+        inputs = read_inputs(engine, t0, t0 + timedelta(days=1))
+        assert list(inputs.load) == [100.0, 101.0, 102.0]
+        assert list(inputs.zone_load.columns) == ["NORD"] and inputs.zones == ["NORD"]
+        assert inputs.weather_fc["available_at"].iloc[0] == t0 + timedelta(hours=5)
+        assert str(inputs.load.index.dtype) == "datetime64[ns, UTC]"
+    finally:
+        with engine.begin() as conn:
+            for table in ("load", "weather_observation", "weather_forecast"):
+                conn.execute(text(f"DELETE FROM {table} WHERE ts < '2002-01-01'"))
