@@ -194,6 +194,17 @@ retraining dopo un concept drift si vede nel confronto.
 - **Promozione automatica**, sempre registrata (`ml_runs`, MLflow) e notificata via WebSocket.
 - **Rollback manuale:** dalla dashboard o dall'API si può riportare come champion una versione precedente.
 
+Scelte fatte in fase D2:
+
+- **Quando:** ogni 7 giorni di dati dall'ultimo addestramento, oppure a un nuovo allarme di Page-Hinkley o
+  di skill dopo di esso, ma non prima di 3 giorni dall'ultimo addestramento (niente retraining a raffica).
+- **Thread separato:** un retraining dura 20–40 s, più di un giorno simulato alla velocità massima. Gira
+  in un thread suo, così la previsione giornaliera continua con il champion in uso e nessun giorno salta.
+- **Ogni challenger è registrato** in MLflow, anche se scartato (tag `status` = `promoted` o `rejected`), con
+  le metriche del confronto: la storia mostra anche i tentativi falliti e il motivo.
+- **Dopo un rollback manuale** le promozioni automatiche si sospendono per 7 giorni di dati: i retraining
+  continuano e vengono registrati, ma non sostituiscono la scelta fatta a mano.
+
 ### 7.3 Storico iniziale delle previsioni (backfill)
 
 Dopo il bootstrap dei dati, il primo addestramento usa la stessa procedura del §7.2 sulle ultime
@@ -267,8 +278,13 @@ Un allarme di concept drift o di prestazioni fa partire un **retraining** (§7.2
 
 ### 8.5 Verifica del monitoraggio con la verità a terra
 
-Solo in demo, un servizio confronta gli allarmi con i drift veri del simulatore (`/api/demo/drift-events`)
-e calcola per famiglia: drift rilevati, **ritardo di rilevamento**, **falsi allarmi**. Attese:
+Solo in demo, un servizio confronta gli allarmi con i drift veri del simulatore
+(`/api/monitoring/detection`) e calcola per famiglia: drift rilevati, **ritardo di rilevamento**, **falsi
+allarmi**. La verità a terra serve solo a valutare il monitoraggio a posteriori: non entra mai negli
+allarmi, nel retraining o nella promozione (in un contesto reale è sconosciuta). Nella pagina "Previsione"
+la vista è **opzionale**, spenta per default: la dashboard si presenta come in esercizio e il confronto con
+i drift veri si attiva a richiesta. Un allarme è attribuito al drift di carico iniziato più di recente;
+uno senza drift vicini è un falso allarme. Attese:
 
 | Famiglia di drift vero | Rilevamento atteso |
 |---|---|

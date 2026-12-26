@@ -32,6 +32,8 @@ come ripiego. Esperimenti e modelli si vedono in MLflow come `load-forecast-demo
 Ogni giorno valutato (24 ore dopo la sua fine) passa dai controlli del monitoraggio: skill a 28 giorni,
 Page-Hinkley sull'errore giornaliero, KS sugli input e qualità dei dati. Le soglie sono tarate con
 `python scripts/monitoring_report.py` (spec 0002, §16).
+Ogni 7 giorni di dati, o a un allarme di Page-Hinkley o di skill, un retraining confronta la stessa ricetta
+(walk-forward sulle ultime 4 settimane) con le previsioni pubblicate davvero e la promuove se è migliore.
 
 Al primo avvio la dashboard chiede **da dove arrivano i dati**:
 
@@ -117,7 +119,9 @@ In `.env` imposta `TERNA_CLIENT_ID` e `TERNA_CLIENT_SECRET`, poi `docker compose
 | GET | `/api/forecast/scores?from=&to=` | giorni valutati: errore del modello e della settimana precedente, skill, valori mobili a 7 e 28 giorni |
 | GET | `/api/monitoring/checks?name=&from=&to=` | controlli del monitoraggio (skill, Page-Hinkley, KS, qualità degli input) con soglie |
 | GET | `/api/monitoring/alerts?limit=` | allarmi del monitoraggio, dal più recente |
-| WS | `/api/ws` | eventi `refresh_started`, `bootstrap_progress`, `data_updated`, `refresh_failed`, `config_changed`, `drift_triggered`, `ml_progress`, `model_promoted`, `forecast_issued`, `ml_alert`; accetta `{"type": "refresh"}` |
+| POST | `/api/models/{version}/promote` | rollback manuale a una versione precedente; sospende le promozioni automatiche per 7 giorni di dati |
+| GET | `/api/monitoring/detection?from=&to=` | solo demo: allarmi confrontati con i drift veri del simulatore (rilevati, ritardo, falsi allarmi) |
+| WS | `/api/ws` | eventi `refresh_started`, `bootstrap_progress`, `data_updated`, `refresh_failed`, `config_changed`, `drift_triggered`, `ml_progress`, `model_promoted`, `forecast_issued`, `ml_alert`, `model_trained`; accetta `{"type": "refresh"}` |
 
 ## Sviluppo
 
